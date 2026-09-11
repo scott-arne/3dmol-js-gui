@@ -1,6 +1,7 @@
 import { clearAllLabels, getViewer, scheduleRender } from './viewer.js';
 import { clearHighlight } from './highlight.js';
 import { clearMeasurements } from './measurements.js';
+import { stopAllAnimations } from './commands/animation.js';
 import { getState, notifyStateChange } from './state.js';
 
 function requireService(service, methodName, label) {
@@ -43,6 +44,10 @@ export function clearScene(options = {}) {
     requireService(options.mapService, 'removeMap', 'Map');
     requireService(options.mapService, 'removeIsosurface', 'Map');
   }
+
+  // Animation timers outlive the models they drive, so they stop before the
+  // entries they animate leave the scene.
+  stopAllAnimations();
 
   for (const obj of objectEntries) {
     if (obj?.model && typeof viewer?.removeModel === 'function') {

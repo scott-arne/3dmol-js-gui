@@ -5,9 +5,11 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 // ---------------------------------------------------------------------------
 
 const mockModel = { getID: () => 0, show: vi.fn(), hide: vi.fn() };
+const mockFramesModel = { getID: () => 3, getNumFrames: () => 4, setFrame: vi.fn() };
 
 const mockViewer = {
   addModel: vi.fn(() => mockModel),
+  addModelsAsFrames: vi.fn(() => mockFramesModel),
   removeModel: vi.fn(),
   setStyle: vi.fn(),
   addStyle: vi.fn(),
@@ -296,6 +298,19 @@ describe('viewer.js', () => {
       expect(mockViewer.zoomTo).not.toHaveBeenCalled();
       await new Promise(r => queueMicrotask(r));
       expect(mockViewer.render).not.toHaveBeenCalled();
+    });
+
+    it('uses addModelsAsFrames for frame entries', () => {
+      const model = loadModelData('data', 'sdf', { frames: true, zoom: false, render: false });
+
+      expect(mockViewer.addModelsAsFrames).toHaveBeenCalledWith(
+        'data',
+        'sdf',
+        { keepH: true, assignBonds: true },
+      );
+      expect(mockViewer.addModel).not.toHaveBeenCalled();
+      expect(model).toBe(mockFramesModel);
+      expect(model.getNumFrames()).toBe(4);
     });
   });
 

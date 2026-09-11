@@ -334,6 +334,8 @@ export async function fetchPDB(pdbId) {
  * @param {string} format - The format of the data (e.g. "pdb", "sdf", "mol2").
  * @param {object} [options] - Optional loading behavior.
  * @param {boolean} [options.applyDefaultStyle=true] - Apply the default line style.
+ * @param {boolean} [options.frames=false] - Load every model in the data as a
+ *   frame of one model (a trajectory or conformer set) instead of one model.
  * @param {boolean} [options.zoom=true] - Zoom to the loaded model.
  * @param {boolean} [options.render=true] - Schedule a render after loading.
  * @returns {object} The 3Dmol model that was added.
@@ -341,11 +343,17 @@ export async function fetchPDB(pdbId) {
 export function loadModelData(data, format, options = {}) {
   const {
     applyDefaultStyle = true,
+    frames = false,
     zoom = true,
     render = true,
   } = options;
 
-  const model = viewer.addModel(data, format, { keepH: true, assignBonds: true });
+  // addModel would turn multi-model data into one entry that shows every model
+  // at once; addModelsAsFrames folds the same data into frames of one model,
+  // which is the only form model.setFrame() can step through.
+  const model = frames
+    ? viewer.addModelsAsFrames(data, format, { keepH: true, assignBonds: true })
+    : viewer.addModel(data, format, { keepH: true, assignBonds: true });
   if (applyDefaultStyle) {
     viewer.setStyle({ model: model }, repStyle('line'));
   }

@@ -69,6 +69,25 @@ Configured sources are available through `load_remote <source>, <path> [, name] 
 and the File > Load dialog. Direct URL loading uses `load_url <name>, <format>, <url>`
 and appears in the dialog only when `allowArbitraryUrls` is true.
 
+### Frame Entries
+
+An initialization molecule entry with `frames: true` loads multi-model data
+(a trajectory or a conformer set) as a single entry whose models are frames,
+instead of one entry showing every model at once:
+
+```js
+window.__C3D_INIT__ = {
+  molecules: [
+    { name: "confs", format: "sdf", data: multiConformerSdf, frames: true },
+  ],
+};
+```
+
+`frames: true` works for flat entries, hierarchy children, and group members.
+A frame entry is stepped through with the `frame` command and played with the
+`animate` command; each animated entry runs on its own timer, so several
+entries can animate at once and `animate stop <entry>` halts just one of them.
+
 ### Embedder API
 
 A page that hosts the GUI in an iframe can drive it through three calls on the
@@ -92,6 +111,8 @@ Object names are the sidebar names: a requested name is trimmed before it is reg
 | surface | `surface <parent> [, <type>]` or `surface <name>, <selection> [, <type>]` | Create or replace a molecular or solvent-accessible surface |
 | isosurface | `isosurface name, map [,level [,(selection) [,buffer [,carve [,representation]]]]]` | Create or replace an isosurface from a loaded density map |
 | distance | `distance <selection A>, <selection B> [, <name>]` | Draw a dashed distance between the centroids of two selections |
+| animate | `animate <entry> [interval_ms] [forward\|backward\|backAndForth]` or `animate stop [entry]` | Play the frames of a `frames: true` entry; stop halts one entry or all |
+| frame | `frame <entry> <n>` | Show frame n (0-based) of a `frames: true` entry |
 | show | `show <rep> [, selection]` | Show a representation |
 | hide | `hide <rep> [, selection]` | Hide a representation |
 | enable | `enable <object>` | Show a hidden object |

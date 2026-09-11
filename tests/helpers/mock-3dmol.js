@@ -12,6 +12,18 @@ export function createMockViewer() {
 
   return {
     addModel: vi.fn(() => ({ getID: () => 0 })),
+    // Mirrors GLViewer.addModelsAsFrames: the models in the data become frames
+    // of one model instead of separate models. The count follows the multi-model
+    // terminators in the data so the fixture, not the mock, decides how many
+    // frames an entry has.
+    addModelsAsFrames: vi.fn((data) => {
+      const frameCount = (String(data).match(/\$\$\$\$|ENDMDL/g) || []).length || 1;
+      return {
+        getID: () => 0,
+        getNumFrames: () => frameCount,
+        setFrame: vi.fn(() => Promise.resolve()),
+      };
+    }),
     removeModel: vi.fn(),
     addSurface: vi.fn(() => {
       const surfaceId = nextSurfaceId++;

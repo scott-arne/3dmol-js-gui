@@ -19,11 +19,12 @@ function installFixtureDom(html) {
   window.__C3D_INIT__ = getInitPayload(html);
 }
 
-async function bootFixtureApp() {
+async function bootFixtureApp(customizePayload) {
   const html = readFileSync(fixturePath, 'utf8');
   const mockViewer = createMockViewer();
 
   installFixtureDom(html);
+  if (customizePayload) customizePayload(window.__C3D_INIT__);
   installMock3Dmol(mockViewer);
 
   await import('../src/main.js');
@@ -1143,6 +1144,192 @@ describe('static offline smoke fixture', () => {
       expect(window.c3d).toBeDefined();
       expect(typeof window.c3d.execute).toBe('function');
       await expect(window.c3d.ready).resolves.toBeUndefined();
+    });
+  });
+
+  describe('frame entries', () => {
+    // The whole feature runs through the booted app: initialization loads the
+    // frame entries, the terminal drives the registered commands, and the
+    // removal paths are the ones the sidebar and the clear command take. A
+    // registry assembled inside the test would not catch the wiring gaps.
+
+    /** Multi-record SDF; the 3Dmol mock counts the $$$$ terminators as frames. */
+    function multiFrameSdf(frameCount) {
+      return Array.from({ length: frameCount }, (_, i) => [
+        `frame${i}`,
+        '  mock',
+        '',
+        '  1  0  0  0  0  0            999 V2000',
+        '    0.0000    0.0000    0.0000 C   0  0  0  0  0  0',
+        'M  END',
+        '$$$$',
+      ].join('\n')).join('\n');
+    }
+
+    async function bootWithFrames() {
+      const app = await bootFixtureApp((payload) => {
+        payload.molecules = [
+          { name: 'confs', format: 'sdf', frames: true, data: multiFrameSdf(3) },
+          { name: 'poses', format: 'sdf', frames: true, data: multiFrameSdf(4) },
+          { name: 'single', format: 'sdf', data: multiFrameSdf(1) },
+        ];
+      });
+      await flushStateUpdates();
+      const models = {
+        confs: app.getState().objects.get('confs').model,
+        poses: app.getState().objects.get('poses').model,
+      };
+      // Animations must never outlive a test; the fake clock replaces the real
+      // one only after boot, which awaits the loader.
+      vi.useFakeTimers();
+      return { ...app, models };
+    }
+
+    it('loads frames entries through addModelsAsFrames and records their frame count', async () => {
+      const { mockViewer, getState } = await bootFixtureApp((payload) => {
+        payload.molecules = [
+          { name: 'confs', format: 'sdf', frames: true, data: multiFrameSdf(3) },
+          { name: 'single', format: 'sdf', data: multiFrameSdf(1) },
+        ];
+      });
+
+      expect(mockViewer.addModelsAsFrames).toHaveBeenCalledTimes(1);
+      expect(mockViewer.addModelsAsFrames).toHaveBeenCalledWith(
+        expect.stringContaining('$$$$'),
+        'sdf',
+        { keepH: true, assignBonds: true },
+      );
+      expect(mockViewer.addModel).toHaveBeenCalledTimes(1);
+      expect(getState().objects.get('confs').frames).toBe(3);
+      expect(getState().objects.get('single').frames).toBe(1);
+    });
+
+    it('loads frames children and group members as frame entries', async () => {
+      const { getState } = await bootFixtureApp((payload) => {
+        payload.molecules = [
+          {
+            name: 'parent',
+            format: 'sdf',
+            frames: true,
+            data: multiFrameSdf(2),
+            children: [{ name: 'child', format: 'sdf', frames: true, data: multiFrameSdf(3) }],
+          },
+          {
+            group: 'poses',
+            entries: [{ name: 'member', format: 'sdf', frames: true, data: multiFrameSdf(4) }],
+          },
+        ];
+      });
+      await flushStateUpdates();
+
+      expect(getState().objects.get('parent').frames).toBe(2);
+      expect(getState().objects.get('child').frames).toBe(3);
+      expect(getState().objects.get('member').frames).toBe(4);
+    });
+
+    it('animate drives only the named entry and animate stop halts every entry', async () => {
+      const { mockViewer, models } = await bootWithFrames();
+
+      runCommand('animate confs 50');
+      vi.advanceTimersByTime(210);
+
+      expect(models.confs.setFrame.mock.calls.map((c) => c[0])).toEqual([0, 1, 2, 0]);
+      expect(models.poses.setFrame).not.toHaveBeenCalled();
+      expect(mockViewer.render).toHaveBeenCalled();
+
+      runCommand('animate poses 50');
+      vi.advanceTimersByTime(100);
+      expect(models.poses.setFrame.mock.calls.length).toBe(2);
+
+      runCommand('animate stop');
+      const stopped = {
+        confs: models.confs.setFrame.mock.calls.length,
+        poses: models.poses.setFrame.mock.calls.length,
+      };
+      vi.advanceTimersByTime(500);
+      expect(models.confs.setFrame).toHaveBeenCalledTimes(stopped.confs);
+      expect(models.poses.setFrame).toHaveBeenCalledTimes(stopped.poses);
+    });
+
+    it('frame shows one frame of the named entry and stops its animation', async () => {
+      const { models } = await bootWithFrames();
+
+      runCommand('animate confs 50');
+      runCommand('animate poses 50');
+      vi.advanceTimersByTime(110);
+      runCommand('frame confs 2');
+
+      expect(models.confs.setFrame).toHaveBeenLastCalledWith(2);
+      models.confs.setFrame.mockClear();
+      models.poses.setFrame.mockClear();
+      vi.advanceTimersByTime(100);
+
+      expect(models.confs.setFrame).not.toHaveBeenCalled();
+      expect(models.poses.setFrame).toHaveBeenCalledTimes(2);
+
+      runCommand('animate stop poses');
+      models.poses.setFrame.mockClear();
+      vi.advanceTimersByTime(100);
+      expect(models.poses.setFrame).not.toHaveBeenCalled();
+    });
+
+    it('reports frame and animate errors through the terminal', async () => {
+      await bootWithFrames();
+
+      runCommand('animate single');
+      runCommand('frame confs 9');
+
+      const errors = Array.from(document.querySelectorAll('.terminal-line.error'))
+        .map((el) => el.textContent);
+      expect(errors.some((text) => /no frames/.test(text))).toBe(true);
+      expect(errors.some((text) => /out of range 0-2/.test(text))).toBe(true);
+    });
+
+    it('deleting an animating entry stops its timer', async () => {
+      const { models } = await bootWithFrames();
+
+      runCommand('animate confs 50');
+      runCommand('animate poses 50');
+      vi.advanceTimersByTime(110);
+      runCommand('delete confs');
+
+      models.confs.setFrame.mockClear();
+      models.poses.setFrame.mockClear();
+      vi.advanceTimersByTime(100);
+
+      expect(models.confs.setFrame).not.toHaveBeenCalled();
+      expect(models.poses.setFrame).toHaveBeenCalledTimes(2);
+
+      runCommand('animate stop');
+    });
+
+    it('deleting an animating entry from the sidebar stops its timer', async () => {
+      const { models } = await bootWithFrames();
+
+      runCommand('animate confs 50');
+      vi.advanceTimersByTime(110);
+      clickEntryAction('object', 'confs', 'A', 'delete');
+
+      models.confs.setFrame.mockClear();
+      vi.advanceTimersByTime(200);
+      expect(models.confs.setFrame).not.toHaveBeenCalled();
+    });
+
+    it('the clear command stops every animation', async () => {
+      const { getState, models } = await bootWithFrames();
+
+      runCommand('animate confs 50');
+      runCommand('animate poses 50');
+      vi.advanceTimersByTime(110);
+      runCommand('clear');
+
+      expect(getState().objects.size).toBe(0);
+      models.confs.setFrame.mockClear();
+      models.poses.setFrame.mockClear();
+      vi.advanceTimersByTime(200);
+
+      expect(models.confs.setFrame).not.toHaveBeenCalled();
+      expect(models.poses.setFrame).not.toHaveBeenCalled();
     });
   });
 });

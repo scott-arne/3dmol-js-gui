@@ -50,6 +50,7 @@ import { deleteMeasurement, setMeasurementVisible } from './measurements.js';
 import { createCommandRegistry, createCommandContext } from './commands/registry.js';
 import { registerAllCommands } from './commands/index.js';
 import { registerMeasureCommands } from './commands/measure.js';
+import { registerAnimationCommands } from './commands/animation.js';
 import { installHostApi } from './api.js';
 import { applyInitSceneOperation } from './init-operations.js';
 import { clearScene } from './scene-clear.js';
@@ -1382,6 +1383,7 @@ const ctx = createCommandContext({
 });
 registerAllCommands(registry, { remoteLoading });
 registerMeasureCommands(registry);
+registerAnimationCommands(registry);
 
 let resolveHostReady;
 const hostReady = new Promise((resolve) => { resolveHostReady = resolve; });
@@ -1728,7 +1730,14 @@ if (init) {
   async function loadInitEntry(entry, fallbackName) {
     const { request } = resolveInitializationStructureRequest(entry, fallbackName, remoteLoading);
     const result = await loadStructure(request, {
-      loadOptions: { applyDefaultStyle: false, zoom: false, render: false },
+      loadOptions: {
+        applyDefaultStyle: false,
+        // Every init entry shape — flat, child, and group member — is loaded
+        // here, so one option covers all three.
+        frames: Boolean(entry.frames),
+        zoom: false,
+        render: false,
+      },
     });
     if (!result.ok) {
       throw new Error(result.message);

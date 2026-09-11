@@ -287,6 +287,10 @@ export function addObject(name, model, modelIndex) {
     modelIndex,
     visible: true,
     representations: new Set(['line']),
+    // Frame count of a trajectory or conformer entry, read once at load time:
+    // the animation commands need it on every tick, and 3Dmol reports 0 frames
+    // for an ordinary single-model entry.
+    frames: typeof model?.getNumFrames === 'function' ? model.getNumFrames() : 1,
   });
 
   // Append to entryTree (before any selections at top level)

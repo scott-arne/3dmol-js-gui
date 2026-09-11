@@ -93,6 +93,16 @@ describe('addObject', () => {
     addObject('X', {}, 0);
     expect(getState().objects.get('X').visible).toBe(true);
   });
+
+  it('stores the frame count the model reports', () => {
+    addObject('traj', { getID: () => 1, getNumFrames: () => 5 }, 1);
+    expect(getState().objects.get('traj').frames).toBe(5);
+  });
+
+  it('stores a single frame for models that do not report frames', () => {
+    addObject('X', {}, 0);
+    expect(getState().objects.get('X').frames).toBe(1);
+  });
 });
 
 describe('removeObject', () => {

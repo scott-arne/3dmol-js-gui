@@ -17,6 +17,7 @@ import {
 } from '../state.js';
 import { deleteMeasurement } from '../measurements.js';
 import { renderHighlight, clearHighlight } from '../highlight.js';
+import { stopEntryAnimation } from './animation.js';
 import { clearScene } from '../scene-clear.js';
 
 function requireSurfaceService(ctx) {
@@ -171,6 +172,7 @@ export function registerEditingCommands(registry) {
             if (surfaceService) {
               surfaceService.removeSurfacesForParent(objName);
             }
+            stopEntryAnimation(objName);
             viewer.removeModel(obj.model);
           }
         }
@@ -238,6 +240,7 @@ export function registerEditingCommands(registry) {
             if (surfaceService) {
               surfaceService.removeSurfacesForParent(objName);
             }
+            stopEntryAnimation(objName);
             viewer.removeModel(childObj.model);
             state.objects.delete(objName);
           }
@@ -249,6 +252,7 @@ export function registerEditingCommands(registry) {
         if (surfaceService) {
           surfaceService.removeSurfacesForParent(name);
         }
+        stopEntryAnimation(name);
         viewer.removeModel(obj.model);
       }
 
