@@ -50,7 +50,7 @@ import { deleteMeasurement, setMeasurementVisible } from './measurements.js';
 import { createCommandRegistry, createCommandContext } from './commands/registry.js';
 import { registerAllCommands } from './commands/index.js';
 import { registerMeasureCommands } from './commands/measure.js';
-import { registerAnimationCommands } from './commands/animation.js';
+import { registerAnimationCommands, stopEntryAnimation } from './commands/animation.js';
 import { installHostApi } from './api.js';
 import { applyInitSceneOperation } from './init-operations.js';
 import { clearScene } from './scene-clear.js';
@@ -368,6 +368,10 @@ function handleSidebarEntryAction(name, action, kind = 'object') {
         const modelAtoms = viewer.selectedAtoms(target.selection);
         const removedIndices = modelAtoms.map(a => a.index);
         surfaceService.removeSurfacesForParent(name);
+        // Cancel here rather than leave it to the animation tick guard: the
+        // interval would otherwise survive until its next tick, driving a model
+        // the viewer has already dropped.
+        stopEntryAnimation(name);
         viewer.removeModel(target.objectEntry.model);
         scheduleRender();
         removeObject(name);
@@ -946,6 +950,9 @@ const sidebar = createSidebar(document.getElementById('sidebar-container'), {
             const modelAtoms = viewer.selectedAtoms({ model: obj.model });
             allRemovedIndices.push(...modelAtoms.map(a => a.index));
             surfaceService.removeSurfacesForParent(objName);
+            // Every animated member of the group stops here, for the same
+            // reason as a single deleted entry.
+            stopEntryAnimation(objName);
             viewer.removeModel(obj.model);
           }
         }

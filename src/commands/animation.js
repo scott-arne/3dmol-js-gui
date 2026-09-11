@@ -3,8 +3,13 @@ import { getState } from '../state.js';
 
 const LOOPS = ['forward', 'backward', 'backAndForth'];
 const DEFAULT_INTERVAL_MS = 100;
+// setInterval stores its delay in a signed 32-bit integer, so a larger value
+// overflows and the browser falls back to firing every millisecond. Such an
+// interval is rejected instead of turning into an animation nobody asked for.
+const MAX_INTERVAL_MS = 2147483647;
 const ANIMATE_USAGE =
   'animate <entry> [interval_ms] [forward|backward|backAndForth] | animate stop [entry]';
+const FRAME_USAGE = 'frame <entry> <n>';
 
 // Per-entry interval ids keyed by entry name; 3Dmol's viewer-wide animate() and
 // setFrame() would move every model, so each framed entry gets its own scheduler
@@ -16,6 +21,43 @@ function frameEntry(name) {
   if (!obj) throw new Error(`Unknown entry "${name}"`);
   if (!(obj.frames > 1)) throw new Error(`Entry "${name}" has no frames`);
   return obj;
+}
+
+/**
+ * Read an argument that has to be a whole, non-negative decimal number.
+ *
+ * Number.parseInt stops at the first character it cannot read, so it turns
+ * "10ms" into 10, "1e3" into 1 and "1.9" into 1. An animation argument is
+ * rejected in those cases rather than quietly reinterpreted, because the value
+ * it silently produces is not the one the user typed.
+ *
+ * @param {string} token - The raw argument token.
+ * @returns {number|null} The value, or null when the token is not a whole number.
+ */
+function wholeNumber(token) {
+  if (!/^\d+$/.test(token)) return null;
+  const value = Number(token);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+/**
+ * Split argument tokens into an entry name and the arguments that follow it.
+ *
+ * Entry names may contain spaces, so the name is the longest run of leading
+ * tokens that names a loaded entry and the rest are the command's own
+ * arguments. When one entry name is a prefix of another, the longer one wins.
+ *
+ * @param {string[]} parts - The argument tokens.
+ * @returns {{name: string, rest: string[]}|null} The split, or null when no run
+ *   of leading tokens names a loaded entry.
+ */
+function splitEntryName(parts) {
+  const { objects } = getState();
+  for (let count = parts.length; count > 0; count--) {
+    const name = parts.slice(0, count).join(' ');
+    if (objects.has(name)) return { name, rest: parts.slice(count) };
+  }
+  return null;
 }
 
 /**
@@ -56,15 +98,25 @@ export function registerAnimationCommands(registry) {
       const parts = args.trim().split(/\s+/).filter(Boolean);
       if (!parts.length) throw new Error(`Usage: ${ANIMATE_USAGE}`);
       if (parts[0] === 'stop') {
-        const targets = parts[1] ? [parts[1]] : [...timers.keys()];
+        // The rest of the line is one entry name, so an entry named with spaces
+        // can be stopped. "stop" itself stays reserved: an entry called "stop"
+        // cannot be started through this command.
+        const target = parts.slice(1).join(' ');
+        const targets = target ? [target] : [...timers.keys()];
         targets.forEach(stopEntryAnimation);
-        ctx.terminal.print(parts[1] ? `Animation of ${parts[1]} stopped` : 'Animation stopped', 'result');
+        ctx.terminal.print(target ? `Animation of ${target} stopped` : 'Animation stopped', 'result');
         return;
       }
-      const [entry, intervalText, loop = 'forward'] = parts;
+      // Nothing matched: report every token as the name, since that is what the
+      // user typed; its first token alone would name an entry they never asked for.
+      const { name: entry, rest } = splitEntryName(parts) ?? { name: parts.join(' '), rest: [] };
       const obj = frameEntry(entry);
-      const interval = intervalText ? Number.parseInt(intervalText, 10) : DEFAULT_INTERVAL_MS;
-      if (!Number.isInteger(interval) || interval <= 0) throw new Error(`Invalid interval "${intervalText}"`);
+      const [intervalText, loop = 'forward', ...surplus] = rest;
+      if (surplus.length) throw new Error(`Usage: ${ANIMATE_USAGE}`);
+      const interval = intervalText === undefined ? DEFAULT_INTERVAL_MS : wholeNumber(intervalText);
+      if (interval === null || interval < 1 || interval > MAX_INTERVAL_MS) {
+        throw new Error(`Invalid interval "${intervalText}"`);
+      }
       if (!LOOPS.includes(loop)) throw new Error(`Unknown loop mode "${loop}" (forward, backward, backAndForth)`);
       // Only after the arguments are known good: a rejected command must leave
       // an animation that is already running on this entry alone.
@@ -97,14 +149,20 @@ export function registerAnimationCommands(registry) {
   });
 
   registry.register('frame', {
-    usage: 'frame <entry> <n>',
+    usage: FRAME_USAGE,
     help: 'Show frame n (0-based) of one entry loaded with frames.',
     handler: (args, ctx) => {
-      const [entry, nText] = args.trim().split(/\s+/).filter(Boolean);
-      if (!entry || nText === undefined) throw new Error('Usage: frame <entry> <n>');
+      const parts = args.trim().split(/\s+/).filter(Boolean);
+      if (parts.length < 2) throw new Error(`Usage: ${FRAME_USAGE}`);
+      // The frame index is always the last token, so an unmatched name is
+      // everything before it.
+      const { name: entry, rest } = splitEntryName(parts)
+        ?? { name: parts.slice(0, -1).join(' '), rest: parts.slice(-1) };
+      if (rest.length !== 1) throw new Error(`Usage: ${FRAME_USAGE}`);
       const obj = frameEntry(entry);
-      const n = Number.parseInt(nText, 10);
-      if (!Number.isInteger(n) || n < 0 || n >= obj.frames) throw new Error(`Frame "${nText}" out of range 0-${obj.frames - 1}`);
+      const [nText] = rest;
+      const n = wholeNumber(nText);
+      if (n === null || n >= obj.frames) throw new Error(`Frame "${nText}" out of range 0-${obj.frames - 1}`);
       // A running animation would step past the requested frame on its next tick.
       stopEntryAnimation(entry);
       obj.model.setFrame(n);

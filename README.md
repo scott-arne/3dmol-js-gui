@@ -84,9 +84,19 @@ window.__C3D_INIT__ = {
 ```
 
 `frames: true` works for flat entries, hierarchy children, and group members.
+The data has to hold more than one model; an entry whose data holds a single
+model has nothing to step through, and `animate` and `frame` reject it.
+
 A frame entry is stepped through with the `frame` command and played with the
-`animate` command; each animated entry runs on its own timer, so several
-entries can animate at once and `animate stop <entry>` halts just one of them.
+`animate` command, which defaults to 100 ms per frame and the `forward`
+direction. Each animated entry runs on its own timer, so several entries can
+animate at once and `animate stop <entry>` halts just one of them.
+
+Both commands take an entry name that contains spaces (`animate Design Unit
+Pose 50`); the longest loaded entry name that matches the leading words wins,
+and the words after it are the interval and direction. `stop` is reserved as
+the first word of `animate`, so an entry literally named `stop` cannot be
+started, only stopped by `animate stop stop`.
 
 ### Embedder API
 

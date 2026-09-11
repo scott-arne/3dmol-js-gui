@@ -7,6 +7,9 @@ const mockViewer = { render: vi.fn() };
 const confs = { modelIndex: 0, frames: 3, model: { setFrame: vi.fn() } };
 const other = { modelIndex: 1, frames: 4, model: { setFrame: vi.fn() } };
 const prot = { modelIndex: 2, frames: 1, model: { setFrame: vi.fn() } };
+// Entry names may contain spaces; the initialization payload and the sidebar
+// rename dialog both allow them.
+const pose = { modelIndex: 3, frames: 3, model: { setFrame: vi.fn() } };
 const state = { objects: new Map() };
 vi.mock('../src/viewer.js', () => ({ getViewer: () => mockViewer, scheduleRender: vi.fn() }));
 vi.mock('../src/state.js', () => ({ getState: () => state }));
@@ -19,7 +22,12 @@ describe('animation commands', () => {
     registry = createCommandRegistry();
     registerAnimationCommands(registry);
     // Rebuilt per test: the removal cases below take entries out of the map.
-    state.objects = new Map([['confs', confs], ['other', other], ['prot', prot]]);
+    state.objects = new Map([
+      ['confs', confs],
+      ['other', other],
+      ['prot', prot],
+      ['Design Unit Pose', pose],
+    ]);
     vi.clearAllMocks();
   });
   afterEach(() => { registry.execute('animate stop', ctx); vi.useRealTimers(); });
@@ -122,6 +130,77 @@ describe('animation commands', () => {
     // the same name must not be driven by the dead timer.
     state.objects.set('confs', confs);
     vi.advanceTimersByTime(50);
+    expect(confs.model.setFrame).not.toHaveBeenCalled();
+  });
+
+  it('rejects intervals that are not whole numbers and keeps the running timer', () => {
+    registry.execute('animate confs 10', ctx);
+    vi.advanceTimersByTime(25);
+    // Number.parseInt would read these as 1, 1, 10, 1 and -5; a delay past the
+    // signed 32-bit limit overflows into an animation that fires every millisecond.
+    for (const bad of ['1.9', '1e3', '10ms', '1junk', '-5', '2147483648']) {
+      expect(() => registry.execute(`animate confs ${bad}`, ctx)).toThrow(/Invalid interval/);
+    }
+    expect(() => registry.execute('animate confs 10 forward extra', ctx)).toThrow(/Usage/);
+    confs.model.setFrame.mockClear();
+    vi.advanceTimersByTime(50);
+    // Five more ticks of the original 10 ms timer: no rejected command replaced it.
+    expect(confs.model.setFrame).toHaveBeenCalledTimes(5);
+    // Omitting the interval means the documented default of 100 ms, forward.
+    registry.execute('animate other', ctx);
+    vi.advanceTimersByTime(100);
+    expect(other.model.setFrame.mock.calls.map((c) => c[0])).toEqual([0]);
+    // The largest delay a timer can hold is still accepted.
+    expect(() => registry.execute('animate other 2147483647', ctx)).not.toThrow();
+  });
+
+  it('rejects frame indices that are not whole numbers and keeps the running timer', () => {
+    registry.execute('animate confs 10', ctx);
+    vi.advanceTimersByTime(25);
+    for (const bad of ['1.9', '1e3', '10ms', '1junk', '-5', '2147483648']) {
+      expect(() => registry.execute(`frame confs ${bad}`, ctx)).toThrow(/out of range 0-2/);
+    }
+    expect(() => registry.execute('frame confs 1 2', ctx)).toThrow(/Usage/);
+    confs.model.setFrame.mockClear();
+    vi.advanceTimersByTime(50);
+    // A frame that is shown stops the animation, so a rejected one must not.
+    expect(confs.model.setFrame).toHaveBeenCalledTimes(5);
+  });
+
+  it('animates, stops and steps an entry whose name contains spaces', () => {
+    registry.execute('animate Design Unit Pose 10 backward', ctx);
+    vi.advanceTimersByTime(35);
+    expect(pose.model.setFrame.mock.calls.map((c) => c[0])).toEqual([2, 1, 0]);
+
+    registry.execute('animate stop Design Unit Pose', ctx);
+    pose.model.setFrame.mockClear();
+    vi.advanceTimersByTime(50);
+    expect(pose.model.setFrame).not.toHaveBeenCalled();
+
+    registry.execute('frame Design Unit Pose 1', ctx);
+    expect(pose.model.setFrame).toHaveBeenCalledWith(1);
+
+    expect(() => registry.execute('animate Design Unit Nope', ctx))
+      .toThrow('Unknown entry "Design Unit Nope"');
+    expect(() => registry.execute('frame Design Unit Nope 1', ctx))
+      .toThrow('Unknown entry "Design Unit Nope"');
+  });
+
+  it('resolves the longest matching name when one entry name is a prefix of another', () => {
+    const dual = { modelIndex: 4, frames: 2, model: { setFrame: vi.fn() } };
+    state.objects.set('confs 2', dual);
+
+    registry.execute('animate confs 2 10', ctx);
+    vi.advanceTimersByTime(25);
+    expect(dual.model.setFrame.mock.calls.map((c) => c[0])).toEqual([0, 1]);
+    expect(confs.model.setFrame).not.toHaveBeenCalled();
+
+    registry.execute('frame confs 2 1', ctx);
+    expect(dual.model.setFrame).toHaveBeenLastCalledWith(1);
+    dual.model.setFrame.mockClear();
+    vi.advanceTimersByTime(50);
+    // frame stopped the entry it addressed, which is the longer name.
+    expect(dual.model.setFrame).not.toHaveBeenCalled();
     expect(confs.model.setFrame).not.toHaveBeenCalled();
   });
 });

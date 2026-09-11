@@ -11,7 +11,9 @@ export function createMockViewer() {
   let view = [0, 0, 0, 0, 0, 0, 0, 1];
 
   return {
-    addModel: vi.fn(() => ({ getID: () => 0 })),
+    // A GLModel that was not loaded as frames still answers getNumFrames, with
+    // 0, so the mock reports the same rather than leaving the method off.
+    addModel: vi.fn(() => ({ getID: () => 0, getNumFrames: () => 0 })),
     // Mirrors GLViewer.addModelsAsFrames: the models in the data become frames
     // of one model instead of separate models. The count follows the multi-model
     // terminators in the data so the fixture, not the mock, decides how many

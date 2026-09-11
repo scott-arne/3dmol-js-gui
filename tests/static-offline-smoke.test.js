@@ -1201,7 +1201,9 @@ describe('static offline smoke fixture', () => {
       );
       expect(mockViewer.addModel).toHaveBeenCalledTimes(1);
       expect(getState().objects.get('confs').frames).toBe(3);
-      expect(getState().objects.get('single').frames).toBe(1);
+      // A model that was not loaded as frames reports 0 of them, which is what
+      // the entry records; the animation commands treat 0 and 1 alike.
+      expect(getState().objects.get('single').frames).toBe(0);
     });
 
     it('loads frames children and group members as frame entries', async () => {
@@ -1290,9 +1292,13 @@ describe('static offline smoke fixture', () => {
 
       runCommand('animate confs 50');
       runCommand('animate poses 50');
+      expect(vi.getTimerCount()).toBe(2);
       vi.advanceTimersByTime(110);
       runCommand('delete confs');
 
+      // Checked before any time is advanced: the delete path clears the interval
+      // itself instead of leaving the stale-entry tick guard to find it later.
+      expect(vi.getTimerCount()).toBe(1);
       models.confs.setFrame.mockClear();
       models.poses.setFrame.mockClear();
       vi.advanceTimersByTime(100);
@@ -1307,12 +1313,51 @@ describe('static offline smoke fixture', () => {
       const { models } = await bootWithFrames();
 
       runCommand('animate confs 50');
+      runCommand('animate poses 50');
       vi.advanceTimersByTime(110);
       clickEntryAction('object', 'confs', 'A', 'delete');
 
+      expect(vi.getTimerCount()).toBe(1);
       models.confs.setFrame.mockClear();
       vi.advanceTimersByTime(200);
       expect(models.confs.setFrame).not.toHaveBeenCalled();
+
+      runCommand('animate stop');
+    });
+
+    it('deleting a group from the sidebar stops the timers of its members', async () => {
+      const app = await bootFixtureApp((payload) => {
+        payload.molecules = [
+          {
+            group: 'poses',
+            entries: [
+              { name: 'poseA', format: 'sdf', frames: true, data: multiFrameSdf(3) },
+              { name: 'poseB', format: 'sdf', frames: true, data: multiFrameSdf(4) },
+            ],
+          },
+        ];
+      });
+      await flushStateUpdates();
+      const models = {
+        poseA: app.getState().objects.get('poseA').model,
+        poseB: app.getState().objects.get('poseB').model,
+      };
+      vi.useFakeTimers();
+
+      runCommand('animate poseA 50');
+      runCommand('animate poseB 50');
+      expect(vi.getTimerCount()).toBe(2);
+
+      document.querySelector('.sidebar-group-header[data-name="poses"] [data-btn="A"]').click();
+      clickPopupItem('delete');
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(app.getState().objects.size).toBe(0);
+      models.poseA.setFrame.mockClear();
+      models.poseB.setFrame.mockClear();
+      vi.advanceTimersByTime(200);
+      expect(models.poseA.setFrame).not.toHaveBeenCalled();
+      expect(models.poseB.setFrame).not.toHaveBeenCalled();
     });
 
     it('the clear command stops every animation', async () => {
@@ -1323,6 +1368,7 @@ describe('static offline smoke fixture', () => {
       vi.advanceTimersByTime(110);
       runCommand('clear');
 
+      expect(vi.getTimerCount()).toBe(0);
       expect(getState().objects.size).toBe(0);
       models.confs.setFrame.mockClear();
       models.poses.setFrame.mockClear();
