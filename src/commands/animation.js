@@ -2,7 +2,8 @@ import { getViewer, scheduleRender } from '../viewer.js';
 import { getState } from '../state.js';
 
 const LOOPS = ['forward', 'backward', 'backAndForth'];
-const DEFAULT_INTERVAL_MS = 100;
+/** Frame interval the animate command uses when the caller gives none. */
+export const DEFAULT_INTERVAL_MS = 100;
 // setInterval stores its delay in a signed 32-bit integer, so a larger value
 // overflows and the browser falls back to firing every millisecond. Such an
 // interval is rejected instead of turning into an animation nobody asked for.

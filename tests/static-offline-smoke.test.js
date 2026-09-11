@@ -80,6 +80,19 @@ function installMockVolumeData(volumeData = createVolumeData()) {
   return volumeData;
 }
 
+/** Multi-record SDF; the 3Dmol mock counts the $$$$ terminators as frames. */
+function multiFrameSdf(frameCount) {
+  return Array.from({ length: frameCount }, (_, i) => [
+    `frame${i}`,
+    '  mock',
+    '',
+    '  1  0  0  0  0  0            999 V2000',
+    '    0.0000    0.0000    0.0000 C   0  0  0  0  0  0',
+    'M  END',
+    '$$$$',
+  ].join('\n')).join('\n');
+}
+
 function createVolumeData() {
   return {
     size: { x: 2, y: 2, z: 2 },
@@ -1147,24 +1160,99 @@ describe('static offline smoke fixture', () => {
     });
   });
 
+  describe('initialization command operations', () => {
+    // The label, distance and animate operations are the typed commands, so
+    // they run here through the booted app: the payload reaches the same
+    // registry the terminal uses, and a failure is reported the way the other
+    // initialization operations report theirs.
+
+    async function bootWithOperations(operations, customizePayload) {
+      const html = readFileSync(fixturePath, 'utf8');
+      const mockViewer = createMockViewer();
+      // Atoms exist before boot so the operations resolve selections against
+      // the same viewer the commands query.
+      mockViewer._addAtoms([
+        { serial: 1, resi: 1, chain: 'A', atom: 'O', resn: 'HOH', elem: 'O', x: 0, y: 0, z: 0 },
+        { serial: 2, resi: 2, chain: 'A', atom: 'O', resn: 'HOH', elem: 'O', x: 0, y: 4, z: 0 },
+      ]);
+
+      installFixtureDom(html);
+      if (customizePayload) customizePayload(window.__C3D_INIT__);
+      window.__C3D_INIT__.operations = operations;
+      installMock3Dmol(mockViewer);
+
+      await import('../src/main.js');
+      const state = await import('../src/state.js');
+      await flushStateUpdates();
+
+      return { mockViewer, ...state };
+    }
+
+    function terminalLines(type) {
+      return Array.from(document.querySelectorAll(`.terminal-line.${type}`))
+        .map((el) => el.textContent);
+    }
+
+    it('draws label and distance operations through the registered commands', async () => {
+      const { mockViewer, getState } = await bootWithOperations([
+        { op: 'label', selection: 'resi 1', template: '{resn}{resi} {elem}' },
+        { op: 'distance', a: 'resi 1', b: 'resi 2', name: 'd1' },
+        { op: 'distance', a: 'resi 1', b: 'resi 2', name: null },
+      ]);
+
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        'HOH1 O',
+        expect.objectContaining({ position: { x: 0, y: 0, z: 0 } }),
+      );
+      expect(getState().measurements.get('d1').distance).toBeCloseTo(4);
+      // A null name is left out of the command line, so the command names the
+      // measurement itself.
+      expect([...getState().measurements.keys()]).toEqual(['d1', 'distance1']);
+      expect(document.querySelector('[data-kind="measurement"][data-name="distance1"]')).not.toBeNull();
+    });
+
+    it('reports a failing operation and applies the operations after it', async () => {
+      const { mockViewer, getState } = await bootWithOperations([
+        { op: 'distance', a: 'resi 1', b: 'resi 404', name: 'd1' },
+        { op: 'label', selection: 'resi 2', template: '{elem}{resi}' },
+      ]);
+
+      // The message is the command's own, reported the way the scene
+      // operations report theirs.
+      expect(terminalLines('error')).toEqual([
+        'Initialization operation "distance" failed: No atoms match the selection "resi 404"',
+      ]);
+      expect(getState().measurements.has('d1')).toBe(false);
+      expect(mockViewer.addLabel).toHaveBeenCalledWith('O2', expect.anything());
+      expect(terminalLines('info')).toContain('Loaded 1 molecule(s) from initialization');
+    });
+
+    it('animates a frame entry the same initialization loaded', async () => {
+      const { getState } = await bootWithOperations(
+        [{ op: 'animate', entry: 'confs', interval: 50, loop: 'backAndForth' }],
+        (payload) => {
+          payload.molecules = [{ name: 'confs', format: 'sdf', frames: true, data: multiFrameSdf(3) }];
+        },
+      );
+
+      // Operations run after every molecule is loaded; an animate operation
+      // applied first would fail with Unknown entry instead.
+      expect(getState().objects.get('confs').frames).toBe(3);
+      expect(terminalLines('error').filter((text) => /Initialization operation/.test(text))).toEqual([]);
+      // The command's own report, so it also pins the interval and loop mode
+      // the payload asked for.
+      expect(terminalLines('result')).toContain('Animating confs (50 ms, backAndForth)');
+
+      // The interval is a real one here, since boot cannot run on a fake clock.
+      runCommand('animate stop');
+    });
+  });
+
   describe('frame entries', () => {
     // The whole feature runs through the booted app: initialization loads the
     // frame entries, the terminal drives the registered commands, and the
     // removal paths are the ones the sidebar and the clear command take. A
     // registry assembled inside the test would not catch the wiring gaps.
-
-    /** Multi-record SDF; the 3Dmol mock counts the $$$$ terminators as frames. */
-    function multiFrameSdf(frameCount) {
-      return Array.from({ length: frameCount }, (_, i) => [
-        `frame${i}`,
-        '  mock',
-        '',
-        '  1  0  0  0  0  0            999 V2000',
-        '    0.0000    0.0000    0.0000 C   0  0  0  0  0  0',
-        'M  END',
-        '$$$$',
-      ].join('\n')).join('\n');
-    }
 
     async function bootWithFrames() {
       const app = await bootFixtureApp((payload) => {

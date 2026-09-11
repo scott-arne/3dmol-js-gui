@@ -2117,6 +2117,66 @@ describe('labeling.js', () => {
       // Selection is "resn ALA, chain A", property is "elem"
       expect(resolveSelection).toHaveBeenCalledWith('resn ALA, chain A');
     });
+
+    it('expands templates per atom and rejects unknown placeholders', () => {
+      mockViewer.selectedAtoms.mockReturnValue([{ atom: 'CA', resn: 'ALA', resi: 3, chain: 'A', elem: 'C', serial: 9, x: 0, y: 0, z: 0 }]);
+      registry.execute('label resi 3, {resn}{resi}:{chain}', ctx);
+      expect(addTrackedLabel).toHaveBeenCalledWith('ALA3:A', expect.anything());
+      expect(() => registry.execute('label resi 3, {bogus}', ctx)).toThrow(/Unknown label placeholder "bogus"/);
+    });
+
+    it('expands {index} from the atom serial and keeps the literal text of the template', () => {
+      mockViewer.selectedAtoms.mockReturnValue([{ atom: 'CA', elem: 'C', serial: 42, x: 1, y: 2, z: 3 }]);
+
+      registry.execute('label all, Atom {index} ({elem})', ctx);
+
+      expect(addTrackedLabel).toHaveBeenCalledWith('Atom 42 (C)', { x: 1, y: 2, z: 3 });
+      expect(scheduleRender).toHaveBeenCalled();
+      expect(terminal.lines[0].msg).toBe('Labeled 1 atom(s)');
+    });
+
+    it('labels every atom of a template selection, without the residue-level CA filter', () => {
+      mockViewer.selectedAtoms.mockReturnValue([
+        { atom: 'CA', resn: 'ALA', resi: 1, chain: 'A', x: 0, y: 0, z: 0 },
+        { atom: 'CB', resn: 'ALA', resi: 1, chain: 'A', x: 1, y: 1, z: 1 },
+      ]);
+
+      registry.execute('label resi 1, {resn}{resi}', ctx);
+
+      expect(addTrackedLabel).toHaveBeenCalledTimes(2);
+      expect(addTrackedLabel).toHaveBeenCalledWith('ALA1', { x: 0, y: 0, z: 0 });
+      expect(addTrackedLabel).toHaveBeenCalledWith('ALA1', { x: 1, y: 1, z: 1 });
+    });
+
+    it('draws nothing when one placeholder of the template is unknown', () => {
+      mockViewer.selectedAtoms.mockReturnValue([
+        { atom: 'CA', resn: 'ALA', resi: 1, chain: 'A', x: 0, y: 0, z: 0 },
+        { atom: 'CB', resn: 'ALA', resi: 1, chain: 'A', x: 1, y: 1, z: 1 },
+      ]);
+
+      expect(() => registry.execute('label all, {resn}-{bogus}', ctx)).toThrow('Unknown label placeholder "bogus"');
+      expect(addTrackedLabel).not.toHaveBeenCalled();
+      expect(scheduleRender).not.toHaveBeenCalled();
+      expect(terminal.lines).toEqual([]);
+    });
+
+    it('rejects a template whose braces do not form placeholders', () => {
+      mockViewer.selectedAtoms.mockReturnValue([{ atom: 'CA', resn: 'ALA', x: 0, y: 0, z: 0 }]);
+
+      expect(() => registry.execute('label all, {resn', ctx)).toThrow('Malformed label template "{resn"');
+      expect(() => registry.execute('label all, {}', ctx)).toThrow('Malformed label template "{}"');
+      expect(addTrackedLabel).not.toHaveBeenCalled();
+    });
+
+    it('handles template atom-list results (no spec)', () => {
+      resolveSelection.mockReturnValueOnce({
+        atoms: [{ atom: 'CA', elem: 'C', resi: 7, x: 0, y: 0, z: 0 }],
+      });
+
+      registry.execute('label custom, {elem}{resi}', ctx);
+
+      expect(addTrackedLabel).toHaveBeenCalledWith('C7', { x: 0, y: 0, z: 0 });
+    });
   });
 
   describe('unlabel', () => {

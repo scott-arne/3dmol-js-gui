@@ -109,6 +109,113 @@ A page that hosts the GUI in an iframe can drive it through three calls on the
 
 Object names are the sidebar names: a requested name is trimmed before it is registered, and a name that collides with an existing object gets a `_2`, `_3`, ... suffix. A host that intends to look an object up should send trimmed, unique names.
 
+## Host API
+
+A page that embeds the GUI drives it through `window.c3d`, installed while the
+bundle boots. The host reaches it through the frame's window object:
+
+```js
+const c3d = document.getElementById("viewer").contentWindow.c3d;
+await c3d.ready;
+c3d.execute("show cartoon, protein");
+```
+
+**Same origin only.** Reading `contentWindow.c3d` is a cross-origin access that
+the browser blocks unless the embedded page and the host page share a scheme,
+host, and port. There is no `postMessage` bridge, so a GUI served from another
+origin cannot be driven this way; serve it from the host's own origin (a path,
+a reverse proxy, or a `srcdoc`/blob frame that inherits the origin).
+
+Initialization loads molecules asynchronously, so wait for `ready` before the
+first call that assumes a loaded structure.
+
+### Methods
+
+| Member | Returns | Description |
+|--------|---------|-------------|
+| `version` | `string` | The package version this build was made from |
+| `ready` | `Promise<void>` | Resolves once initialization has finished |
+| `execute(command)` | `{ok, output, done?}` | Runs one command line, exactly as typed in the terminal |
+| `getView()` | `number[]` | The current camera view vector |
+| `setView(view)` | `undefined` | Restores a vector taken from `getView()` |
+| `getState()` | `{objects, selections, surfaces, maps, isosurfaces}` | The names in each part of the state, as arrays of strings |
+| `getSelection(name)` | `object[]` | The atoms of a named selection (`serial`, `atom`, `resn`, `resi`, `chain`, `elem`, `x`, `y`, `z`, `entry`); throws for an unknown name |
+| `pngDataUrl()` | `string` | A PNG data URL of the current canvas |
+| `on(event, handler)` | `() => void` | Subscribes to an event; the returned function unsubscribes |
+
+`execute` does not throw. `ok` is false when the command failed straight away,
+and the message is the last entry of `output`; `output` holds the terminal lines
+the command printed before `execute` returned, and every line also reaches the
+terminal itself.
+
+Commands that wait on I/O (`fetch`, `load_remote`, `load_url`) return before
+they finish. Those results carry a `done` promise that resolves when the command
+settles, including when it fails -- the error goes to the terminal rather than
+rejecting `done`. Lines printed after `execute` returned are not in `output`, so
+read the state once `done` has resolved:
+
+```js
+const { ok, output, done } = c3d.execute("fetch 1ubq");
+if (done) await done;
+console.log(c3d.getState().objects);
+```
+
+### Events
+
+| Event | Payload | Fires when |
+|-------|---------|------------|
+| `ready` | none | Initialization has finished, once |
+| `pick` | `{atom, modifiers}` | An atom is clicked; `atom` is the same shape `getSelection` returns and `modifiers` holds `shift`, `ctrl`, `alt`, `meta` |
+| `view` | `number[]` | The camera has settled after a move (debounced 150 ms) |
+| `selection` | `{name, count}` | A named selection is created or changed; a removed selection reports `count: 0` |
+
+```js
+const off = c3d.on("pick", ({ atom }) => console.log(atom.resn, atom.resi));
+off();
+```
+
+A handler that throws is caught and logged; it does not stop the other handlers
+for that event.
+
+### Initialization Operations
+
+`window.__C3D_INIT__.operations` is applied in order after every entry in
+`molecules` has loaded, so an operation may name an entry from the same payload.
+An operation that fails is reported in the terminal as
+`Initialization operation "<op>" failed: ...` and the operations after it are
+still applied.
+
+Besides the styling and scene operations, three operations run the commands of
+the same name, with the same arguments, defaults, and error messages:
+
+| Operation | Fields | Runs |
+|-----------|--------|------|
+| `label` | `selection`, `template` | `label <selection>, <template>` |
+| `distance` | `a`, `b`, optional `name` | `distance <a>, <b>[, <name>]`; a null or absent name lets the command number the measurement |
+| `animate` | `entry`, optional `interval` (ms), optional `loop` (`forward`, `backward`, `backAndForth`) | `animate <entry> [interval] [loop]`; omitted fields keep the command's defaults of 100 ms and `forward` |
+
+`animate` needs an entry loaded with `frames: true` (see [Frame Entries](#frame-entries)),
+which is why operations run after the molecules and not before.
+
+The command lines are assembled from the fields, so the argument separator of
+each command applies: a `distance` selection cannot contain a comma, exactly as
+in the typed command.
+
+```js
+window.__C3D_INIT__ = {
+  molecules: [
+    { name: "receptor", format: "pdb", data: receptorPdb },
+    { name: "confs", format: "sdf", data: multiConformerSdf, frames: true },
+  ],
+  operations: [
+    { op: "preset", name: "sites" },
+    { op: "label", selection: "resn LIG and elem N", template: "{resn}{resi} {atom}" },
+    { op: "distance", a: "resi 41 and name OG", b: "resn LIG and name O2", name: "hbond" },
+    { op: "animate", entry: "confs", interval: 50, loop: "backAndForth" },
+  ],
+};
+```
+
 ## Commands
 
 | Command | Usage | Description |
@@ -134,7 +241,7 @@ Object names are the sidebar names: a requested name is trimmed before it is reg
 | cartoon_style | `cartoon_style <style> [, entry]` | Set cartoon rendering style |
 | bfactor_spectrum | `bfactor_spectrum <min>, <max>` | Set B-factor coloring range |
 | preset | `preset <style> [, selection]` | Apply a view preset |
-| label | `label <selection>, <property>` | Add atom labels |
+| label | `label <selection>, <property>` or `label <selection>, <template>` | Add atom labels by property, or from a placeholder template |
 | unlabel | `unlabel` | Remove all labels |
 | zoom | `zoom [selection]` | Zoom to fit a selection |
 | center | `center [selection]` | Center the view on a selection |
@@ -149,6 +256,21 @@ Object names are the sidebar names: a requested name is trimmed before it is reg
 | set_name | `set_name <old>, <new>` | Rename an object, selection, group, surface, map, or isosurface |
 | png | `png [filename]` | Export the view as PNG |
 | help | `help [command]` | Show help for a command |
+
+### Label Templates
+
+A `label` argument that contains a brace is a template instead of a property
+name. `{name}`, `{atom}`, `{resn}`, `{resi}`, `{chain}`, `{elem}`, and `{index}`
+are replaced per atom and the text around them is kept as typed:
+
+```
+label resn LIG and elem N, {resn}{resi} {atom}
+```
+
+A template labels every atom in the selection, where the single-property forms
+`resn`, `resi`, and `chain` label one atom per residue (the CA). An unknown
+placeholder, or a brace that does not close, rejects the whole command and
+draws no label.
 
 ## Density Maps
 

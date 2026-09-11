@@ -1938,7 +1938,16 @@ if (init) {
         }
       } else {
         try {
-          await applyInitSceneOperation(op, { surfaceService, mapService });
+          // The registry and the command context are the terminal's own, so
+          // the label, distance and animate operations run the same commands a
+          // user would type. They are applied here, after the loop above loaded
+          // every molecule, which is what lets an operation name an entry.
+          await applyInitSceneOperation(op, {
+            surfaceService,
+            mapService,
+            registry,
+            commandContext: ctx,
+          });
         } catch (e) {
           terminal.print(`Initialization operation "${op.op}" failed: ${e.message}`, 'error');
         }

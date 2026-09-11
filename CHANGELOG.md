@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-09-11
+
+### Added
+
+- Host API on `window.c3d` for same-origin embedders: `execute(command)` runs any terminal command and reports `{ok, output}`, with a `done` promise for the commands that wait on I/O; `getView`, `setView`, `getState`, `getSelection`, `pngDataUrl`, and a `ready` promise round out the surface.
+- Host API events through `on(event, handler)`, which returns an unsubscribe function: `ready`, `pick` (the clicked atom and its modifier keys), `view` (the camera once it settles), and `selection` (a named selection created, changed, or removed).
+- `distance <selection A>, <selection B> [, <name>]` draws a dashed measurement between the centroids of two selections, and the sidebar gained a Measurements section for the entries it creates, with visibility, rename, and delete actions.
+- Frame entries: an initialization molecule with `frames: true` loads multi-model data as one entry whose models are frames, stepped with `frame <entry> <n>` and played with `animate <entry> [interval_ms] [forward|backward|backAndForth]`. Each entry animates on its own timer, and `animate stop [entry]` halts one or all of them.
+- Label templates: `label <selection>, {resn}{resi}` fills `{name}`, `{atom}`, `{resn}`, `{resi}`, `{chain}`, `{elem}`, and `{index}` in per atom and keeps the literal text between them. An unknown placeholder rejects the command and draws no label.
+- `label`, `distance`, and `animate` initialization payload operations, which run the commands of the same name through the registry the terminal uses, after every molecule in the payload is loaded.
+
+### Fixed
+
+- Measurement labels survive a wipe of the viewer's labels: theme changes and the `unlabel` command redraw them instead of leaving the measurement holding a dead handle.
+- Deleting a hierarchy parent from the sidebar now removes its descendants, which previously stayed loaded in the viewer with no row to remove them from.
+
 ## [0.3.5] - 2026-09-10
 
 ### Added
