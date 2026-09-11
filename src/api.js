@@ -102,13 +102,19 @@ export function createHostApi({ registry, ctx, terminal, getViewer, getState, on
   let known = new Map();
   onStateChange((st) => {
     const now = new Map();
-    // Track entry object reference to detect spec changes, not just count changes.
-    // addSelection creates a new entry object each time, so reference equality
-    // catches both count and spec/expression changes.
-    for (const [name, sel] of st.selections) now.set(name, { entry: sel, count: sel.atomCount });
+    // Track entry reference, count, and expression to detect all change types:
+    // - addSelection creates new entry objects (reference inequality)
+    // - pruneSelections mutates entry.spec and entry.atomCount in place (count inequality)
+    // - in-place spec changes without count changes (expression inequality)
+    for (const [name, sel] of st.selections) {
+      const expr = sel.expression || JSON.stringify(sel.spec);
+      now.set(name, { entry: sel, count: sel.atomCount, expr });
+    }
     for (const [name, snapshot] of now) {
       const prev = known.get(name);
-      if (!prev || prev.entry !== snapshot.entry) emit('selection', { name, count: snapshot.count });
+      if (!prev || prev.entry !== snapshot.entry || prev.count !== snapshot.count || prev.expr !== snapshot.expr) {
+        emit('selection', { name, count: snapshot.count });
+      }
     }
     for (const name of known.keys()) {
       if (!now.has(name)) emit('selection', { name, count: 0 });

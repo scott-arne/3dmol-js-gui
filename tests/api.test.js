@@ -150,4 +150,51 @@ describe('host api', () => {
     const errorCalls = deps.terminal.print.mock.calls.filter(c => c[1] === 'error');
     expect(errorCalls).toHaveLength(0);
   });
+
+  it('emits selection events when atomCount is mutated in place', () => {
+    const { deps, state, fireState } = makeDeps();
+    installHostApi(deps);
+    const events = [];
+    window.c3d.on('selection', (e) => events.push(e));
+    fireState();
+    expect(events).toEqual([{ name: 'sele', count: 1 }]);
+    const entry = state.selections.get('sele');
+    entry.atomCount = 3;
+    entry.spec = { index: [1, 2, 3] };
+    fireState();
+    expect(events.slice(1)).toEqual([{ name: 'sele', count: 3 }]);
+  });
+
+  it('emits selection events after pruneSelections mutates in place', async () => {
+    const { pruneSelections, getState } = await import('../src/state.js');
+    const originalState = getState();
+    const originalSelections = new Map(originalState.selections);
+
+    try {
+      originalState.selections.clear();
+      originalState.selections.set('test', { expression: 'index 1,2,3', spec: { index: [1, 2, 3] }, atomCount: 3, visible: true });
+
+      const { deps } = makeDeps();
+      deps.getState = () => originalState;
+      let stateListener = null;
+      deps.onStateChange = (listener) => { stateListener = listener; };
+
+      installHostApi(deps);
+      const events = [];
+      window.c3d.on('selection', (e) => events.push(e));
+
+      stateListener(originalState);
+      expect(events).toEqual([{ name: 'test', count: 3 }]);
+
+      pruneSelections([2]);
+      stateListener(originalState);
+
+      expect(events.slice(1)).toEqual([{ name: 'test', count: 2 }]);
+    } finally {
+      originalState.selections.clear();
+      for (const [k, v] of originalSelections) {
+        originalState.selections.set(k, v);
+      }
+    }
+  });
 });
