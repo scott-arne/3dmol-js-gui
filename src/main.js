@@ -48,6 +48,7 @@ import {
 } from './state.js';
 import { createCommandRegistry, createCommandContext } from './commands/registry.js';
 import { registerAllCommands } from './commands/index.js';
+import { installHostApi } from './api.js';
 import { applyInitSceneOperation } from './init-operations.js';
 import { clearScene } from './scene-clear.js';
 import { showLoadDialog, showExportDialog, showQuickstart, showRenameDialog } from './ui/dialogs.js';
@@ -1360,6 +1361,12 @@ const ctx = createCommandContext({
 });
 registerAllCommands(registry, { remoteLoading });
 
+let resolveHostReady;
+const hostReady = new Promise((resolve) => { resolveHostReady = resolve; });
+const host = installHostApi({
+  registry, ctx, terminal, getViewer, getState, onStateChange, ready: hostReady,
+});
+
 // --- Viewer click handler for visual selection ---
 /** @type {boolean} Flag to detect background clicks (no atom hit). */
 let atomClickedThisCycle = false;
@@ -1418,7 +1425,7 @@ function buildModeSelection(atom, state) {
   return { selSpec, description };
 }
 
-function handleViewerClick(atom, viewerInstance) {
+function handleViewerClick(atom, viewerInstance, event) {
   atomClickedThisCycle = true;
   const state = getState();
   const mode = state.selectionMode;
@@ -1477,6 +1484,14 @@ function handleViewerClick(atom, viewerInstance) {
   renderHighlight(allAtoms);
 
   terminal.print(`Added ${description} [mode: ${mode}, ${atomCount} atom${atomCount !== 1 ? 's' : ''} total]`, 'info');
+
+  host.emit('pick', {
+    atom: host.atomInfo(atom),
+    modifiers: {
+      shift: Boolean(event && event.shiftKey), ctrl: Boolean(event && event.ctrlKey),
+      alt: Boolean(event && event.altKey), meta: Boolean(event && event.metaKey),
+    },
+  });
 }
 
 // Register the click callback — viewer.js stores it and automatically
@@ -1943,3 +1958,5 @@ terminal.onCommand(async (input) => {
     terminal.print(e.message, 'error');
   }
 });
+
+resolveHostReady();

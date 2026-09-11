@@ -829,5 +829,12 @@ describe('static offline smoke fixture', () => {
         expect.any(Function)
       );
     });
+
+    it('installs window.c3d and resolves ready after boot', async () => {
+      await bootFixtureApp();
+      expect(window.c3d).toBeDefined();
+      expect(typeof window.c3d.execute).toBe('function');
+      await expect(window.c3d.ready).resolves.toBeUndefined();
+    });
   });
 });
