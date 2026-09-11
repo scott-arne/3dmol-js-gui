@@ -2148,18 +2148,32 @@ describe('labeling.js', () => {
       expect(addTrackedLabel).toHaveBeenCalledWith('ALA1', { x: 1, y: 1, z: 1 });
     });
 
-    it('splits at the last comma before the first placeholder, so both sides keep their commas', () => {
+    it('splits at the last comma before the first placeholder, so the template keeps its commas', () => {
+      // resolveSelection is mocked here; that the real parser accepts this
+      // selection is checked in static-offline-smoke.test.js, which runs the
+      // same line against the booted app.
       mockViewer.selectedAtoms.mockReturnValue([
         { atom: 'CA', resn: 'ALA', resi: 1, chain: 'A', x: 0, y: 0, z: 0 },
         { atom: 'CA', resn: 'GLY', resi: 2, chain: 'A', x: 1, y: 1, z: 1 },
       ]);
 
-      registry.execute('label resi 1, 2, {resn}{resi}, chain {chain}', ctx);
+      registry.execute('label resi 1-2, {resn}{resi}, chain {chain}', ctx);
 
-      expect(resolveSelection).toHaveBeenCalledWith('resi 1, 2');
+      expect(resolveSelection).toHaveBeenCalledWith('resi 1-2');
       expect(addTrackedLabel).toHaveBeenCalledWith('ALA1, chain A', { x: 0, y: 0, z: 0 });
       expect(addTrackedLabel).toHaveBeenCalledWith('GLY2, chain A', { x: 1, y: 1, z: 1 });
       expect(terminal.lines[0].msg).toBe('Labeled 2 atom(s)');
+    });
+
+    it('drops empty comma segments of the selection, as the property form does', () => {
+      mockViewer.selectedAtoms.mockReturnValue([
+        { atom: 'CA', resn: 'ALA', resi: 1, chain: 'A', x: 0, y: 0, z: 0 },
+      ]);
+
+      registry.execute('label all, , {resn}', ctx);
+
+      expect(resolveSelection).toHaveBeenCalledWith('all');
+      expect(addTrackedLabel).toHaveBeenCalledWith('ALA', { x: 0, y: 0, z: 0 });
     });
 
     it('draws nothing when one placeholder of the template is unknown', () => {

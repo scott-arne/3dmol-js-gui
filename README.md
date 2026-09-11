@@ -207,10 +207,11 @@ error messages:
 which is why operations run after the molecules and not before.
 
 The fields are passed to that implementation as they are, never assembled into
-a command line, so nothing re-splits them: a selection, a template, or a
-measurement name may contain commas, and an entry name is matched in full
-rather than guessed at word boundaries (an `animate` operation for `confs` is
-never taken as an entry called `confs 50`).
+a command line, so nothing re-splits them: a template or a measurement name may
+contain commas, a selection may be the name of an entry or named selection that
+contains one, and an entry name is matched in full rather than guessed at word
+boundaries (an `animate` operation for `confs` is never taken as an entry called
+`confs 50`).
 
 ```js
 window.__C3D_INIT__ = {
@@ -284,16 +285,20 @@ placeholder, or a brace that does not close, rejects the whole command and
 draws no label.
 
 The selection and the template are separated at the last comma before the first
-`{`, so both sides may contain commas of their own:
+`{`, so the template's literal text may contain commas of its own:
 
 ```
-label resi 1, 2, {resn}{resi}, chain {chain}
+label resi 1-2, {resn}{resi}, chain {chain}
 ```
 
-selects `resi 1, 2` and labels each atom `ALA1, chain A`. A comma in the
-template's literal text *before* its first placeholder is the one case this
-cannot express, since that comma is read as the separator. The property form,
-`label <selection>, <property>`, is still split at the last comma.
+labels the atoms of both residues `ALA1, chain A` and `GLY2, chain A`. The comma
+has to fall after the template's first placeholder: one before it is read as the
+separator. The selection has no comma of its own to keep, because the selection
+language joins values with `+` and ranges with `-` (`resn ALA+GLY`, `resi 1-2`);
+the exception is a selection that is nothing but the name of an entry or a named
+selection that itself contains a comma, which is looked up before the expression
+is parsed. The property form, `label <selection>, <property>`, is still split at
+the last comma.
 
 ## Density Maps
 

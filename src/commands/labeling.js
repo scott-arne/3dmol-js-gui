@@ -86,15 +86,18 @@ export function registerLabelingCommands(registry) {
   registry.register('label', {
     handler: (args, ctx) => {
       // A brace marks a template, and a template is split off at the last comma
-      // before it rather than by parseArgs: the selection may hold commas of
-      // its own ("resi 1, 2") and so may the literal text of the template
-      // ("{resn}{resi}, chain {chain}"). Splitting on every comma would give one
-      // side text that belongs to the other. The template's case is kept,
-      // because its literal text is part of the label the user asked for.
+      // before it rather than by parseArgs: the literal text of a template may
+      // hold commas of its own ("{resn}{resi}, chain {chain}"), and splitting
+      // on every comma would give the selection text that belongs to the label.
+      // The template's case is kept, because its literal text is part of the
+      // label the user asked for. The selection still goes through parseArgs,
+      // so that empty segments are dropped as before and a selection that names
+      // an entry containing a comma is spaced the way the property form spaces
+      // it.
       const brace = args.indexOf('{');
       if (brace !== -1) {
         const split = args.lastIndexOf(',', brace);
-        const selection = split === -1 ? '' : args.slice(0, split).trim();
+        const selection = split === -1 ? '' : parseArgs(args.slice(0, split)).join(', ');
         const template = args.slice(split + 1).trim();
         if (!selection || !template) {
           throw new Error('Usage: label <selection>, <property|template>');

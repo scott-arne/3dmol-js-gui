@@ -1242,6 +1242,27 @@ describe('static offline smoke fixture', () => {
       expect(terminalLines('error')).toEqual([]);
     });
 
+    it('runs the documented template line through the real selection parser', async () => {
+      // The unit test for the split rule mocks resolveSelection, so the
+      // README's example is run here against the grammar: the selection
+      // language has no comma, and a multi-residue selection is the range
+      // "resi 1-2".
+      const { mockViewer } = await bootWithOperations([]);
+
+      const result = window.c3d.execute('label resi 1-2, {resn}{resi}, chain {chain}');
+
+      expect(result.ok).toBe(true);
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        'HOH1, chain A',
+        expect.objectContaining({ position: { x: 0, y: 0, z: 0 } }),
+      );
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        'HOH2, chain A',
+        expect.objectContaining({ position: { x: 0, y: 4, z: 0 } }),
+      );
+      expect(terminalLines('error')).toEqual([]);
+    });
+
     it('reports a failing operation and applies the operations after it', async () => {
       const { mockViewer, getState } = await bootWithOperations([
         { op: 'distance', a: 'resi 1', b: 'resi 404', name: 'd1' },

@@ -1,6 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyInitSceneOperation, decodeInitMapData } from '../src/init-operations.js';
+import { stopAllAnimations } from '../src/commands/animation.js';
 import { addMapEntry, addSurfaceEntry, getState } from '../src/state.js';
+
+// An animation tick renders through the viewer wrapper, which holds no viewer
+// outside the app. Only that accessor is replaced, so the operations under test
+// still run against the real state and the real command implementations.
+vi.mock('../src/viewer.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  getViewer: () => ({ render: () => {} }),
+}));
 
 function resetState() {
   const state = getState();
@@ -110,5 +119,48 @@ describe('init command operations', () => {
       { op: 'label', selection: 'all', template: '{elem}' },
       {},
     )).rejects.toThrow('Command context is unavailable');
+  });
+});
+
+describe('init animate operation defaults', () => {
+  // A payload has no positional command line to carry the defaults, so what an
+  // omitted field turns into is wiring of its own: these run the operation
+  // against the real state and the real animation module and watch the timer
+  // it starts.
+  afterEach(() => {
+    stopAllAnimations();
+    vi.useRealTimers();
+  });
+
+  function frameEntry(name, frames) {
+    const entry = { modelIndex: 0, frames, model: { setFrame: vi.fn() } };
+    getState().objects.set(name, entry);
+    return entry;
+  }
+
+  it('animates at 100 ms forward when the payload gives neither interval nor loop', async () => {
+    resetState();
+    vi.useFakeTimers();
+    const entry = frameEntry('confs', 3);
+    const commandContext = { terminal: { print: vi.fn() } };
+
+    await applyInitSceneOperation({ op: 'animate', entry: 'confs' }, { commandContext });
+
+    expect(commandContext.terminal.print).toHaveBeenCalledWith('Animating confs (100 ms, forward)', 'result');
+    vi.advanceTimersByTime(210);
+    expect(entry.model.setFrame.mock.calls.map((c) => c[0])).toEqual([0, 1]);
+  });
+
+  it('keeps the 100 ms default when the payload gives a loop mode and no interval', async () => {
+    resetState();
+    vi.useFakeTimers();
+    const entry = frameEntry('confs', 3);
+    const commandContext = { terminal: { print: vi.fn() } };
+
+    await applyInitSceneOperation({ op: 'animate', entry: 'confs', loop: 'backward' }, { commandContext });
+
+    expect(commandContext.terminal.print).toHaveBeenCalledWith('Animating confs (100 ms, backward)', 'result');
+    vi.advanceTimersByTime(210);
+    expect(entry.model.setFrame.mock.calls.map((c) => c[0])).toEqual([2, 1]);
   });
 });
