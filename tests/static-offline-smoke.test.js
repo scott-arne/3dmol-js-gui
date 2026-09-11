@@ -1360,6 +1360,108 @@ describe('static offline smoke fixture', () => {
       expect(models.poseB.setFrame).not.toHaveBeenCalled();
     });
 
+    // A hierarchy parent with a framed child: deleting the parent removes the
+    // whole subtree from the sidebar, so every descendant has to leave the
+    // scene with it or it becomes an unreachable model with a running timer.
+    async function bootWithFramedChild() {
+      const app = await bootFixtureApp((payload) => {
+        payload.molecules = [
+          {
+            name: 'parent',
+            format: 'sdf',
+            data: multiFrameSdf(1),
+            children: [
+              { name: 'childA', format: 'sdf', frames: true, data: multiFrameSdf(3) },
+              { name: 'childB', format: 'sdf', data: multiFrameSdf(1) },
+            ],
+          },
+        ];
+      });
+      await flushStateUpdates();
+      const models = {
+        parent: app.getState().objects.get('parent').model,
+        childA: app.getState().objects.get('childA').model,
+        childB: app.getState().objects.get('childB').model,
+      };
+      vi.useFakeTimers();
+      return { ...app, models };
+    }
+
+    function expectSubtreeGone(app) {
+      const state = app.getState();
+      for (const entryName of ['parent', 'childA', 'childB']) {
+        expect(state.objects.has(entryName)).toBe(false);
+        expect(app.findTreeNode(state.entryTree, entryName)).toBeNull();
+      }
+    }
+
+    it('deleting a hierarchy parent from the sidebar removes its children and their timers', async () => {
+      const app = await bootWithFramedChild();
+      const { mockViewer, models } = app;
+      mockViewer.removeModel.mockClear();
+
+      runCommand('animate childA 50');
+      expect(vi.getTimerCount()).toBe(1);
+
+      clickEntryAction('object', 'parent', 'A', 'delete');
+
+      // No fake time advanced: the delete itself clears the child's interval.
+      expect(vi.getTimerCount()).toBe(0);
+      expectSubtreeGone(app);
+      expect(mockViewer.removeModel).toHaveBeenCalledTimes(3);
+      for (const model of [models.parent, models.childA, models.childB]) {
+        expect(mockViewer.removeModel).toHaveBeenCalledWith(model);
+      }
+
+      await flushStateUpdates();
+      expect(document.querySelector('[data-kind="object"][data-name="parent"]')).toBeNull();
+      expect(document.querySelector('[data-kind="object"][data-name="childA"]')).toBeNull();
+      expect(document.querySelector('[data-kind="object"][data-name="childB"]')).toBeNull();
+
+      models.childA.setFrame.mockClear();
+      vi.advanceTimersByTime(200);
+      expect(models.childA.setFrame).not.toHaveBeenCalled();
+    });
+
+    it('deleting the same hierarchy parent from the terminal removes the same entries', async () => {
+      const app = await bootWithFramedChild();
+      const { mockViewer, models } = app;
+      mockViewer.removeModel.mockClear();
+
+      runCommand('animate childA 50');
+      expect(vi.getTimerCount()).toBe(1);
+
+      runCommand('delete parent');
+
+      expect(vi.getTimerCount()).toBe(0);
+      expectSubtreeGone(app);
+      expect(mockViewer.removeModel).toHaveBeenCalledTimes(3);
+      models.childA.setFrame.mockClear();
+      vi.advanceTimersByTime(200);
+      expect(models.childA.setFrame).not.toHaveBeenCalled();
+    });
+
+    it('deleting a group whose member has an animated child stops the nested timer', async () => {
+      const app = await bootWithFramedChild();
+      const { mockViewer, models } = app;
+      app.addGroup('poses', ['parent']);
+      await flushStateUpdates();
+      mockViewer.removeModel.mockClear();
+
+      runCommand('animate childA 50');
+      expect(vi.getTimerCount()).toBe(1);
+
+      document.querySelector('.sidebar-group-header[data-name="poses"] [data-btn="A"]').click();
+      clickPopupItem('delete');
+
+      expect(vi.getTimerCount()).toBe(0);
+      expectSubtreeGone(app);
+      expect(mockViewer.removeModel).toHaveBeenCalledTimes(3);
+      models.childA.setFrame.mockClear();
+      vi.advanceTimersByTime(200);
+      expect(models.childA.setFrame).not.toHaveBeenCalled();
+    });
+
     it('the clear command stops every animation', async () => {
       const { getState, models } = await bootWithFrames();
 

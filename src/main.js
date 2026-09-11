@@ -365,16 +365,30 @@ function handleSidebarEntryAction(name, action, kind = 'object') {
         removeSelection(name);
         terminal.print(`Deleted selection ${target.label}`, 'result');
       } else {
-        const modelAtoms = viewer.selectedAtoms(target.selection);
-        const removedIndices = modelAtoms.map(a => a.index);
-        surfaceService.removeSurfacesForParent(name);
-        // Cancel here rather than leave it to the animation tick guard: the
-        // interval would otherwise survive until its next tick, driving a model
-        // the viewer has already dropped.
-        stopEntryAnimation(name);
-        viewer.removeModel(target.objectEntry.model);
+        // Deleting a hierarchy parent takes the whole subtree off the sidebar,
+        // so every descendant is removed with it, exactly as the terminal
+        // delete does. A descendant left behind would still hold a model in the
+        // viewer with no row left to reach it, and an animated one would keep
+        // its timer forever.
+        const treeNode = findTreeNode(getState().entryTree, name, 'object');
+        const objectNames = treeNode ? collectEntryNames(treeNode.node).objects : [name];
+        const removedIndices = [];
+        // Children first: collectEntryNames lists a parent before its
+        // descendants, so removing in reverse never orphans a row.
+        for (const objName of [...objectNames].reverse()) {
+          const obj = getState().objects.get(objName);
+          if (!obj) continue;
+          const modelAtoms = viewer.selectedAtoms({ model: obj.model });
+          removedIndices.push(...modelAtoms.map(a => a.index));
+          surfaceService.removeSurfacesForParent(objName);
+          // Cancel here rather than leave it to the animation tick guard: the
+          // interval would otherwise survive until its next tick, driving a model
+          // the viewer has already dropped.
+          stopEntryAnimation(objName);
+          viewer.removeModel(obj.model);
+          removeObject(objName);
+        }
         scheduleRender();
-        removeObject(name);
         pruneSelections(removedIndices);
         const sele = getState().selections.get('sele');
         if (sele && sele.visible) {
