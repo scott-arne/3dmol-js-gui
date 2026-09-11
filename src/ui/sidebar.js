@@ -918,6 +918,7 @@ export function createSidebar(container, callbacks) {
     surfaces: new Map(),
     maps: new Map(),
     isosurfaces: new Map(),
+    measurements: new Map(),
   };
 
   // --- Resize handle ---
@@ -1068,6 +1069,17 @@ export function createSidebar(container, callbacks) {
         createPopupMenu(btn, SURFACE_COLOR_MENU, (value) => {
           if (callbacks.onIsosurfaceColor) {
             callbacks.onIsosurfaceColor(name, value);
+          }
+        });
+      }
+    } else if (kind === 'measurement') {
+      if (label === 'A') {
+        const menuItems = [
+          { label: 'Delete', value: 'delete' },
+        ];
+        createPopupMenu(btn, menuItems, (value) => {
+          if (callbacks.onMeasurementAction) {
+            callbacks.onMeasurementAction(name, value);
           }
         });
       }
@@ -1384,6 +1396,44 @@ export function createSidebar(container, callbacks) {
     return row;
   }
 
+  function buildMeasurementRow(name, measurement) {
+    const row = document.createElement('div');
+    row.className = 'sidebar-object sidebar-surface';
+    const visible = measurement.visible !== false;
+    if (!visible) {
+      row.classList.add('dimmed');
+    }
+
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('.sidebar-buttons')) return;
+      if (callbacks.onToggleMeasurementVisibility) {
+        callbacks.onToggleMeasurementVisibility(name);
+      }
+    });
+
+    const icon = document.createElement('span');
+    icon.className = 'sidebar-entry-icon sidebar-surface-icon';
+    if (visible) {
+      icon.classList.add('active');
+    }
+    icon.setAttribute('role', 'img');
+    icon.setAttribute('aria-label', 'Measurement');
+    icon.title = 'Measurement';
+    row.appendChild(icon);
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'sidebar-object-name';
+    nameEl.textContent = `${name} (${measurement.distance.toFixed(2)} Å)`;
+    row.appendChild(nameEl);
+
+    const btnGroup = document.createElement('div');
+    btnGroup.className = 'sidebar-buttons';
+    attachCompactEntryButtons(btnGroup);
+    row.appendChild(btnGroup);
+
+    return row;
+  }
+
   function buildMapNode(node, state) {
     const frag = document.createDocumentFragment();
     const map = state.maps.get(node.name);
@@ -1560,6 +1610,14 @@ export function createSidebar(container, callbacks) {
           row.dataset.name = node.name;
           target.appendChild(row);
         }
+      } else if (node.type === 'measurement') {
+        const measurement = state.measurements.get(node.name);
+        if (measurement) {
+          const row = buildMeasurementRow(node.name, measurement);
+          row.dataset.kind = 'measurement';
+          row.dataset.name = node.name;
+          target.appendChild(row);
+        }
       }
     }
   }
@@ -1667,6 +1725,13 @@ export function createSidebar(container, callbacks) {
     const visible = isIsosurfaceVisible(iso);
     row.classList.toggle('dimmed', !visible);
     const icon = row.querySelector('.sidebar-isosurface-icon');
+    if (icon) icon.classList.toggle('active', visible);
+  }
+
+  function updateMeasurementRow(row, measurement) {
+    const visible = measurement.visible !== false;
+    row.classList.toggle('dimmed', !visible);
+    const icon = row.querySelector('.sidebar-surface-icon');
     if (icon) icon.classList.toggle('active', visible);
   }
 
@@ -1837,6 +1902,14 @@ export function createSidebar(container, callbacks) {
         row.dataset.name = desc.node.name;
         return row;
       }
+      case 'measurement': {
+        const measurement = state.measurements.get(desc.node.name);
+        if (!measurement) return null;
+        const row = buildMeasurementRow(desc.node.name, measurement);
+        row.dataset.kind = 'measurement';
+        row.dataset.name = desc.node.name;
+        return row;
+      }
       case 'separator': {
         const sep = document.createElement('div');
         sep.className = 'sidebar-separator';
@@ -1908,6 +1981,11 @@ export function createSidebar(container, callbacks) {
             if (iso) updateIsosurfaceRow(existing, iso);
             break;
           }
+          case 'measurement': {
+            const measurement = state.measurements.get(desc.node.name);
+            if (measurement) updateMeasurementRow(existing, measurement);
+            break;
+          }
           case 'group-header':
             updateGroupHeader(existing, desc.node);
             break;
@@ -1964,6 +2042,7 @@ export function createSidebar(container, callbacks) {
         surfaces: state.surfaces || new Map(),
         maps: state.maps || new Map(),
         isosurfaces: state.isosurfaces || new Map(),
+        measurements: state.measurements || new Map(),
       };
       const hasTree = currentState.entryTree && currentState.entryTree.length > 0;
 

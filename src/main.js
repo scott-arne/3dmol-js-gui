@@ -45,9 +45,11 @@ import {
   findTreeNode,
   collectEntryNames,
   getNextIsosurfaceName,
+  removeMeasurement,
 } from './state.js';
 import { createCommandRegistry, createCommandContext } from './commands/registry.js';
 import { registerAllCommands } from './commands/index.js';
+import { registerMeasureCommands } from './commands/measure.js';
 import { installHostApi } from './api.js';
 import { applyInitSceneOperation } from './init-operations.js';
 import { clearScene } from './scene-clear.js';
@@ -779,6 +781,48 @@ const sidebar = createSidebar(document.getElementById('sidebar-container'), {
     }
   },
 
+  onToggleMeasurementVisibility(name) {
+    const measurement = getState().measurements.get(name);
+    if (!measurement) return;
+    measurement.visible = !measurement.visible;
+    const viewer = getViewer();
+    if (measurement.shape) {
+      measurement.shape.hidden = !measurement.visible;
+    }
+    if (measurement.label) {
+      viewer.removeLabel(measurement.label);
+      if (measurement.visible) {
+        const distance = measurement.distance;
+        const start = measurement.shape.start;
+        const end = measurement.shape.end;
+        measurement.label = viewer.addLabel(`${distance.toFixed(2)} Å`, {
+          position: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2 },
+          backgroundOpacity: 0.6, fontSize: 12,
+        });
+      }
+    }
+    scheduleRender();
+    notifyStateChange();
+    terminal.print(`${measurement.visible ? 'Showing' : 'Hiding'} measurement "${name}"`, 'result');
+  },
+
+  onMeasurementAction(name, action) {
+    const measurement = getState().measurements.get(name);
+    if (!measurement) return;
+
+    switch (action) {
+      case 'delete': {
+        const viewer = getViewer();
+        viewer.removeShape(measurement.shape);
+        viewer.removeLabel(measurement.label);
+        removeMeasurement(name);
+        scheduleRender();
+        terminal.print(`Deleted measurement "${name}"`, 'result');
+        break;
+      }
+    }
+  },
+
   onShow(name, rep, kind) {
     handleSidebarEntryShow(name, rep, kind);
   },
@@ -1360,6 +1404,7 @@ const ctx = createCommandContext({
   mapService,
 });
 registerAllCommands(registry, { remoteLoading });
+registerMeasureCommands(registry);
 
 let resolveHostReady;
 const hostReady = new Promise((resolve) => { resolveHostReady = resolve; });

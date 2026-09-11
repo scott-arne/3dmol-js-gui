@@ -91,6 +91,7 @@ Object names are the sidebar names: a requested name is trimmed before it is reg
 | get_model | `get_model [selection]` | Print summary info about a selection |
 | surface | `surface <parent> [, <type>]` or `surface <name>, <selection> [, <type>]` | Create or replace a molecular or solvent-accessible surface |
 | isosurface | `isosurface name, map [,level [,(selection) [,buffer [,carve [,representation]]]]]` | Create or replace an isosurface from a loaded density map |
+| distance | `distance <selection A>, <selection B> [, <name>]` | Draw a dashed distance between the centroids of two selections |
 | show | `show <rep> [, selection]` | Show a representation |
 | hide | `hide <rep> [, selection]` | Hide a representation |
 | enable | `enable <object>` | Show a hidden object |

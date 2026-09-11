@@ -34,6 +34,9 @@ const state = {
   /** @type {Map<string, {name: string, mapName: string, level: number, selectionText: string|null, selection: object|null, buffer: number|null, carve: number|null, representation: string, handle: *, visible: boolean, parentVisible: boolean, color: string, opacity: number}>} */
   isosurfaces: new Map(),
 
+  /** @type {Map<string, {a: string, b: string, distance: number, shape: *, label: *, visible: boolean}>} */
+  measurements: new Map(),
+
   /** @type {Array<object>} Ordered tree of display nodes. */
   entryTree: [],
 
@@ -189,6 +192,13 @@ export function buildDefaultTree(st) {
     for (const [name, entry] of st.isosurfaces) {
       insertIsosurfaceTreeNode(tree, name, entry.mapName);
     }
+  }
+  if (st.measurements && st.measurements.size > 0) {
+    tree.push({
+      type: 'group',
+      name: 'Measurements',
+      children: [...st.measurements.keys()].map((name) => ({ type: 'measurement', name })),
+    });
   }
   for (const name of st.selections.keys()) {
     tree.push({ type: 'selection', name });
@@ -980,6 +990,33 @@ export function getNextIsosurfaceName(prefix = 'isosurface') {
     counter++;
   }
   return `${prefix}_${counter}`;
+}
+
+// ---------------------------------------------------------------------------
+// Measurement management
+// ---------------------------------------------------------------------------
+
+/**
+ * Register a measurement (name -> { a, b, distance, shape, label, visible }).
+ */
+export function addMeasurement(name, entry) {
+  state.measurements.set(name, { visible: true, ...entry });
+  _notify();
+}
+
+/** Remove a measurement and return its entry (undefined when absent). */
+export function removeMeasurement(name) {
+  const entry = state.measurements.get(name);
+  state.measurements.delete(name);
+  _notify();
+  return entry;
+}
+
+/** Next free name of the form distance<n>. */
+export function getNextMeasurementName() {
+  let n = 1;
+  while (state.measurements.has(`distance${n}`)) n += 1;
+  return `distance${n}`;
 }
 
 /**

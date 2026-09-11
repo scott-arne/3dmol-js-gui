@@ -14,6 +14,7 @@ import {
   collectEntryNames,
   getChildSurfaceNames,
   updateSurfaceEntry,
+  removeMeasurement,
 } from '../state.js';
 import { renderHighlight, clearHighlight } from '../highlight.js';
 import { clearScene } from '../scene-clear.js';
@@ -89,6 +90,18 @@ export function registerEditingCommands(registry) {
       if (!selStr) {
         throw new Error('Usage: remove <selection>');
       }
+
+      const measurement = getState().measurements?.get(selStr);
+      if (measurement) {
+        const viewer = getViewer();
+        viewer.removeShape(measurement.shape);
+        viewer.removeLabel(measurement.label);
+        removeMeasurement(selStr);
+        scheduleRender();
+        ctx.terminal.print(`Removed measurement ${selStr}`, 'result');
+        return;
+      }
+
       const result = resolveSelection(selStr);
       const selSpec = getSelSpec(result);
       const viewer = getViewer();
