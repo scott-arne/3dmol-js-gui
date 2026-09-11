@@ -148,11 +148,12 @@ and the message is the last entry of `output`; `output` holds the terminal lines
 the command printed before `execute` returned, and every line also reaches the
 terminal itself.
 
-Commands that wait on I/O (`fetch`, `load_remote`, `load_url`) return before
-they finish. Those results carry a `done` promise that resolves when the command
-settles, including when it fails -- the error goes to the terminal rather than
-rejecting `done`. Lines printed after `execute` returned are not in `output`, so
-read the state once `done` has resolved:
+Commands that do asynchronous work, such as `fetch`, `load_remote`, `load_url`,
+`surface`, and `isosurface`, return before they finish. Those results carry a
+`done` promise that resolves when the command settles, including when it fails
+-- the error goes to the terminal rather than rejecting `done`. Lines printed
+after `execute` returned are not in `output`, so read the state once `done` has
+resolved:
 
 ```js
 const { ok, output, done } = c3d.execute("fetch 1ubq");
@@ -181,9 +182,16 @@ for that event.
 
 `window.__C3D_INIT__.operations` is applied in order after every entry in
 `molecules` has loaded, so an operation may name an entry from the same payload.
-An operation that fails is reported in the terminal as
-`Initialization operation "<op>" failed: ...` and the operations after it are
-still applied.
+
+A failing operation does not always leave initialization running. `label`,
+`distance`, `animate`, and the surface, map, and isosurface operations
+(`add_surface`, `remove_surface`, `add_map`, `remove_map`, `add_isosurface`,
+`remove_isosurface`) are each applied inside a catch: the failure is reported in
+the terminal as `Initialization operation "<op>" failed: ...` and the operations
+after it are still applied. `preset`, `style`, `remove_style`, and `color` are
+applied inline without one, so a failure there stops initialization where it
+happens: nothing is printed, the operations after it are skipped, and `ready`
+never resolves.
 
 Besides the styling and scene operations, three operations run the commands of
 the same name, with the same arguments, defaults, and error messages:

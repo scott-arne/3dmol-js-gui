@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Host API on `window.c3d` for same-origin embedders: `execute(command)` runs any terminal command and reports `{ok, output}`, with a `done` promise for the commands that wait on I/O; `getView`, `setView`, `getState`, `getSelection`, `pngDataUrl`, and a `ready` promise round out the surface.
+- Host API on `window.c3d` for same-origin embedders: `execute(command)` runs any terminal command and reports `{ok, output}`, with a `done` promise for the commands that finish asynchronously; `getView`, `setView`, `getState`, `getSelection`, `pngDataUrl`, and a `ready` promise round out the surface.
 - Host API events through `on(event, handler)`, which returns an unsubscribe function: `ready`, `pick` (the clicked atom and its modifier keys), `view` (the camera once it settles), and `selection` (a named selection created, changed, or removed).
-- `distance <selection A>, <selection B> [, <name>]` draws a dashed measurement between the centroids of two selections, and the sidebar gained a Measurements section for the entries it creates, with visibility, rename, and delete actions.
+- `distance <selection A>, <selection B> [, <name>]` draws a dashed measurement between the centroids of two selections, and the sidebar gained a Measurements section for the entries it creates, where a row click toggles visibility and the row menu deletes.
 - Frame entries: an initialization molecule with `frames: true` loads multi-model data as one entry whose models are frames, stepped with `frame <entry> <n>` and played with `animate <entry> [interval_ms] [forward|backward|backAndForth]`. Each entry animates on its own timer, and `animate stop [entry]` halts one or all of them.
 - Label templates: `label <selection>, {resn}{resi}` fills `{name}`, `{atom}`, `{resn}`, `{resi}`, `{chain}`, `{elem}`, and `{index}` in per atom and keeps the literal text between them. An unknown placeholder rejects the command and draws no label.
 - `label`, `distance`, and `animate` initialization payload operations, which run the commands of the same name through the registry the terminal uses, after every molecule in the payload is loaded.

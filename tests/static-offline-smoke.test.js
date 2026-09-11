@@ -1166,6 +1166,18 @@ describe('static offline smoke fixture', () => {
     // registry the terminal uses, and a failure is reported the way the other
     // initialization operations report theirs.
 
+    /** @type {object|null} The animation module the booted app is using. */
+    let animation = null;
+
+    // Animations must never outlive a test. Boot awaits the loader, so the
+    // animate operation starts a real interval that vi.useRealTimers() does not
+    // clear; stopping it in a hook covers the tests that fail before their last
+    // statement.
+    afterEach(() => {
+      if (animation) animation.stopAllAnimations();
+      animation = null;
+    });
+
     async function bootWithOperations(operations, customizePayload) {
       const html = readFileSync(fixturePath, 'utf8');
       const mockViewer = createMockViewer();
@@ -1183,6 +1195,9 @@ describe('static offline smoke fixture', () => {
 
       await import('../src/main.js');
       const state = await import('../src/state.js');
+      // The instance main.js loaded, since the module registry is untouched
+      // here, so the hook stops the timers an operation actually started.
+      animation = await import('../src/commands/animation.js');
       await flushStateUpdates();
 
       return { mockViewer, ...state };
@@ -1242,9 +1257,6 @@ describe('static offline smoke fixture', () => {
       // The command's own report, so it also pins the interval and loop mode
       // the payload asked for.
       expect(terminalLines('result')).toContain('Animating confs (50 ms, backAndForth)');
-
-      // The interval is a real one here, since boot cannot run on a fake clock.
-      runCommand('animate stop');
     });
   });
 
