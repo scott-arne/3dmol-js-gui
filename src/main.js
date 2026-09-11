@@ -789,16 +789,20 @@ const sidebar = createSidebar(document.getElementById('sidebar-container'), {
     if (measurement.shape) {
       measurement.shape.hidden = !measurement.visible;
     }
-    if (measurement.label) {
-      viewer.removeLabel(measurement.label);
-      if (measurement.visible) {
-        const distance = measurement.distance;
-        const start = measurement.shape.start;
-        const end = measurement.shape.end;
-        measurement.label = viewer.addLabel(`${distance.toFixed(2)} Å`, {
-          position: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2 },
-          backgroundOpacity: 0.6, fontSize: 12,
-        });
+    if (measurement.visible) {
+      // Showing: recreate the label
+      const distance = measurement.distance;
+      const start = measurement.shape.start;
+      const end = measurement.shape.end;
+      measurement.label = viewer.addLabel(`${distance.toFixed(2)} Å`, {
+        position: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2 },
+        backgroundOpacity: 0.6, fontSize: 12,
+      });
+    } else {
+      // Hiding: remove the label and set to null
+      if (measurement.label) {
+        viewer.removeLabel(measurement.label);
+        measurement.label = null;
       }
     }
     scheduleRender();

@@ -95,7 +95,9 @@ export function registerEditingCommands(registry) {
       if (measurement) {
         const viewer = getViewer();
         viewer.removeShape(measurement.shape);
-        viewer.removeLabel(measurement.label);
+        if (measurement.label) {
+          viewer.removeLabel(measurement.label);
+        }
         removeMeasurement(selStr);
         scheduleRender();
         ctx.terminal.print(`Removed measurement ${selStr}`, 'result');
