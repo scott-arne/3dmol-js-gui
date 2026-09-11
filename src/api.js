@@ -3,6 +3,12 @@ import pkg from '../package.json';
 /**
  * Build the host API object and its event emitter.
  *
+ * The returned API's `execute(command)` method returns `{ok, output, done?}`:
+ * - `ok`: true if the command started (or completed for sync commands), false on synchronous error
+ * - `output`: array of strings captured from terminal.print before execute() returned
+ * - `done`: promise that resolves when an async command finishes (present only for async commands);
+ *   output printed by the async handler after execute() returned goes to the terminal, not into `output`
+ *
  * @param {object} deps
  * @param {object} deps.registry - command registry with execute(input, ctx)
  * @param {object} deps.ctx - command context passed to handlers
@@ -54,14 +60,28 @@ export function createHostApi({ registry, ctx, terminal, getViewer, getState, on
       originalPrint.call(terminal, text, type);
     };
     try {
-      registry.execute(command, ctx);
+      const result = registry.execute(command, ctx);
+      terminal.print = originalPrint;
+
+      // Async commands return a promise; capture rejections and print errors
+      // to the terminal when they settle, but return immediately.
+      if (result && typeof result.then === 'function') {
+        const done = result.then(
+          () => {},
+          (err) => {
+            const message = err && err.message ? err.message : String(err);
+            originalPrint.call(terminal, message, 'error');
+          }
+        );
+        return { ok: true, output, done };
+      }
+
       return { ok: true, output };
     } catch (err) {
+      terminal.print = originalPrint;
       const message = err && err.message ? err.message : String(err);
       originalPrint.call(terminal, message, 'error');
       return { ok: false, output: [...output, message] };
-    } finally {
-      terminal.print = originalPrint;
     }
   }
 
@@ -82,9 +102,13 @@ export function createHostApi({ registry, ctx, terminal, getViewer, getState, on
   let known = new Map();
   onStateChange((st) => {
     const now = new Map();
-    for (const [name, sel] of st.selections) now.set(name, sel.atomCount);
-    for (const [name, count] of now) {
-      if (!known.has(name) || known.get(name) !== count) emit('selection', { name, count });
+    // Track entry object reference to detect spec changes, not just count changes.
+    // addSelection creates a new entry object each time, so reference equality
+    // catches both count and spec/expression changes.
+    for (const [name, sel] of st.selections) now.set(name, { entry: sel, count: sel.atomCount });
+    for (const [name, snapshot] of now) {
+      const prev = known.get(name);
+      if (!prev || prev.entry !== snapshot.entry) emit('selection', { name, count: snapshot.count });
     }
     for (const name of known.keys()) {
       if (!now.has(name)) emit('selection', { name, count: 0 });

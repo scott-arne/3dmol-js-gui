@@ -98,4 +98,56 @@ describe('host api', () => {
     fireState();
     expect(events.slice(1)).toEqual([{ name: 'sele', count: 4 }, { name: 'sele', count: 0 }]);
   });
+
+  it('emits selection events when spec changes with same atom count', () => {
+    const { deps, state, fireState } = makeDeps();
+    installHostApi(deps);
+    const events = [];
+    window.c3d.on('selection', (e) => events.push(e));
+    fireState();
+    expect(events).toEqual([{ name: 'sele', count: 1 }]);
+    state.selections.set('sele', { spec: { resi: 5 }, atomCount: 1 });
+    fireState();
+    expect(events.slice(1)).toEqual([{ name: 'sele', count: 1 }]);
+  });
+
+  it('execute returns done promise for async commands that throw before await', async () => {
+    const { deps } = makeDeps();
+    deps.registry.execute = vi.fn(() => {
+      throw new Error('sync throw in async handler');
+    });
+    installHostApi(deps);
+    const result = window.c3d.execute('async-fail');
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('sync throw in async handler');
+  });
+
+  it('execute returns done promise for async commands that throw after await', async () => {
+    const { deps } = makeDeps();
+    deps.registry.execute = vi.fn(() => {
+      return Promise.reject(new Error('async failure'));
+    });
+    installHostApi(deps);
+    const result = window.c3d.execute('async-fail');
+    expect(result.ok).toBe(true);
+    expect(result.output).toEqual([]);
+    expect(result.done).toBeDefined();
+    await result.done;
+    expect(deps.terminal.print).toHaveBeenCalledWith('async failure', 'error');
+  });
+
+  it('execute returns done promise for async commands that succeed', async () => {
+    const { deps } = makeDeps();
+    deps.registry.execute = vi.fn(() => {
+      return Promise.resolve();
+    });
+    installHostApi(deps);
+    const result = window.c3d.execute('async-ok');
+    expect(result.ok).toBe(true);
+    expect(result.output).toEqual([]);
+    expect(result.done).toBeDefined();
+    await result.done;
+    const errorCalls = deps.terminal.print.mock.calls.filter(c => c[1] === 'error');
+    expect(errorCalls).toHaveLength(0);
+  });
 });
