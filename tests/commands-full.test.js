@@ -32,6 +32,7 @@ const mockState = {
   surfaces: new Map(),
   maps: new Map(),
   isosurfaces: new Map(),
+  measurements: new Map(),
   selectionMode: 'atoms',
   settings: {
     bgColor: '#000000',

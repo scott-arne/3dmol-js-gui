@@ -91,7 +91,7 @@ export function registerEditingCommands(registry) {
         throw new Error('Usage: remove <selection>');
       }
 
-      const measurement = getState().measurements?.get(selStr);
+      const measurement = getState().measurements.get(selStr);
       if (measurement) {
         const viewer = getViewer();
         viewer.removeShape(measurement.shape);

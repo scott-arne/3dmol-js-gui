@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCommandRegistry } from '../src/commands/registry.js';
 import { registerMeasureCommands } from '../src/commands/measure.js';
-import { getState, removeMeasurement } from '../src/state.js';
+import { getState, removeMeasurement, buildDefaultTree } from '../src/state.js';
 
 const mockViewer = {
   selectedAtoms: vi.fn(),
@@ -57,5 +57,18 @@ describe('distance', () => {
     const entry = removeMeasurement('d2');
     expect(entry.shape).toEqual({ id: 'cyl' });
     expect(getState().measurements.has('d2')).toBe(false);
+  });
+
+  it('produces a collapsed: false group node in the tree', () => {
+    mockViewer.selectedAtoms.mockImplementation(() => [{ x: 0, y: 0, z: 0 }]);
+    registry.execute('distance a, b, m1', ctx);
+    const tree = buildDefaultTree(getState());
+    const measurementsGroup = tree.find(node => node.type === 'group' && node.name === 'Measurements');
+    expect(measurementsGroup).toEqual({
+      type: 'group',
+      name: 'Measurements',
+      collapsed: false,
+      children: [{ type: 'measurement', name: 'm1' }],
+    });
   });
 });

@@ -197,6 +197,7 @@ export function buildDefaultTree(st) {
     tree.push({
       type: 'group',
       name: 'Measurements',
+      collapsed: false,
       children: [...st.measurements.keys()].map((name) => ({ type: 'measurement', name })),
     });
   }

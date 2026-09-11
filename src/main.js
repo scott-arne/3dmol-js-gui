@@ -814,7 +814,9 @@ const sidebar = createSidebar(document.getElementById('sidebar-container'), {
       case 'delete': {
         const viewer = getViewer();
         viewer.removeShape(measurement.shape);
-        viewer.removeLabel(measurement.label);
+        if (measurement.label) {
+          viewer.removeLabel(measurement.label);
+        }
         removeMeasurement(name);
         scheduleRender();
         terminal.print(`Deleted measurement "${name}"`, 'result');
