@@ -998,7 +998,7 @@ export function getNextIsosurfaceName(prefix = 'isosurface') {
 // ---------------------------------------------------------------------------
 
 /**
- * Register a measurement (name -> { a, b, distance, shape, label, visible }).
+ * Register a measurement (name -> { a, b, distance, start, end, shape, label, visible }).
  */
 export function addMeasurement(name, entry) {
   state.measurements.set(name, { visible: true, ...entry });

@@ -94,7 +94,9 @@ export function registerEditingCommands(registry) {
       const measurement = getState().measurements.get(selStr);
       if (measurement) {
         const viewer = getViewer();
-        viewer.removeShape(measurement.shape);
+        if (measurement.shape) {
+          viewer.removeShape(measurement.shape);
+        }
         if (measurement.label) {
           viewer.removeLabel(measurement.label);
         }

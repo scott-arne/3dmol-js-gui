@@ -786,20 +786,21 @@ const sidebar = createSidebar(document.getElementById('sidebar-container'), {
     if (!measurement) return;
     measurement.visible = !measurement.visible;
     const viewer = getViewer();
-    if (measurement.shape) {
-      measurement.shape.hidden = !measurement.visible;
-    }
+    const start = measurement.start;
+    const end = measurement.end;
     if (measurement.visible) {
-      // Showing: recreate the label
-      const distance = measurement.distance;
-      const start = measurement.shape.start;
-      const end = measurement.shape.end;
-      measurement.label = viewer.addLabel(`${distance.toFixed(2)} Å`, {
+      // Showing: recreate both shape and label from stored centroids
+      measurement.shape = viewer.addCylinder({ start, end, radius: 0.08, dashed: true, color: 'yellow', fromCap: 1, toCap: 1 });
+      measurement.label = viewer.addLabel(`${measurement.distance.toFixed(2)} Å`, {
         position: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2 },
         backgroundOpacity: 0.6, fontSize: 12,
       });
     } else {
-      // Hiding: remove the label and set to null
+      // Hiding: remove both shape and label, set references to null
+      if (measurement.shape) {
+        viewer.removeShape(measurement.shape);
+        measurement.shape = null;
+      }
       if (measurement.label) {
         viewer.removeLabel(measurement.label);
         measurement.label = null;
@@ -817,7 +818,9 @@ const sidebar = createSidebar(document.getElementById('sidebar-container'), {
     switch (action) {
       case 'delete': {
         const viewer = getViewer();
-        viewer.removeShape(measurement.shape);
+        if (measurement.shape) {
+          viewer.removeShape(measurement.shape);
+        }
         if (measurement.label) {
           viewer.removeLabel(measurement.label);
         }

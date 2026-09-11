@@ -6,7 +6,7 @@ import { getState, removeMeasurement, buildDefaultTree, notifyStateChange } from
 
 const mockViewer = {
   selectedAtoms: vi.fn(),
-  addCylinder: vi.fn(() => ({ id: 'cyl', start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 0 }, hidden: false })),
+  addCylinder: vi.fn(() => ({ id: 'cyl', hidden: false })),
   addLabel: vi.fn(() => ({ id: 'lbl' })),
   removeShape: vi.fn(),
   removeLabel: vi.fn((label) => {
@@ -84,66 +84,99 @@ describe('distance', () => {
     });
   });
 
-  it('handles removal after hide without calling removeLabel on stale reference', () => {
+  it('handles removal after hide without calling removeLabel or removeShape on null', () => {
     mockViewer.selectedAtoms.mockImplementation(() => [{ x: 0, y: 0, z: 0 }]);
-    mockViewer.addCylinder.mockReturnValue({ id: 'cyl', start: { x: 0, y: 0, z: 0 }, end: { x: 1, y: 0, z: 0 }, hidden: false });
+    mockViewer.addCylinder.mockReturnValue({ id: 'cyl', hidden: false });
     registry.execute('distance a, b, m1', ctx);
 
     const entry = getState().measurements.get('m1');
     expect(entry.label).toBeTruthy();
+    expect(entry.shape).toBeTruthy();
 
-    // Simulate hide: remove label from viewer, set entry.label to null, hide shape
+    // Simulate hide: remove both shape and label, set to null
+    mockViewer.removeShape(entry.shape);
     mockViewer.removeLabel(entry.label);
+    entry.shape = null;
     entry.label = null;
-    entry.shape.hidden = true;
     entry.visible = false;
     notifyStateChange();
 
     expect(entry.label).toBe(null);
+    expect(entry.shape).toBe(null);
     mockViewer.removeLabel.mockClear();
     mockViewer.removeShape.mockClear();
 
-    // Now remove the measurement - should not call removeLabel with null
+    // Now remove the measurement - should not call removeLabel or removeShape
     registry.execute('remove m1', ctx);
-    expect(mockViewer.removeShape).toHaveBeenCalledTimes(1);
+    expect(mockViewer.removeShape).not.toHaveBeenCalled();
     expect(mockViewer.removeLabel).not.toHaveBeenCalled();
     expect(getState().measurements.has('m1')).toBe(false);
   });
 
-  it('recreates label when showing after hide', () => {
+  it('recreates shape and label when showing after hide, and remove afterwards removes current shape once', () => {
     mockViewer.selectedAtoms.mockImplementation(() => [{ x: 0, y: 0, z: 0 }]);
-    mockViewer.addCylinder.mockReturnValue({ id: 'cyl', start: { x: 0, y: 0, z: 0 }, end: { x: 4, y: 0, z: 0 }, hidden: false });
     registry.execute('distance a, b, m2', ctx);
 
     const entry = getState().measurements.get('m2');
     const originalLabel = entry.label;
+    const originalShape = entry.shape;
     expect(originalLabel).toBeTruthy();
-    mockViewer.addLabel.mockClear();
+    expect(originalShape).toBeTruthy();
 
-    // Simulate hide: remove label and set to null
+    // Simulate hide: remove both, set to null
+    mockViewer.removeShape(entry.shape);
     mockViewer.removeLabel(entry.label);
+    entry.shape = null;
     entry.label = null;
-    entry.shape.hidden = true;
     entry.visible = false;
     notifyStateChange();
 
     expect(entry.label).toBe(null);
+    expect(entry.shape).toBe(null);
 
-    // Simulate show: should recreate label
-    entry.visible = true;
-    entry.shape.hidden = false;
+    // Simulate show: recreate both from stored centroids
+    const newShape = { id: 'cyl-new', hidden: false };
     const newLabel = { id: 'lbl-new' };
+    mockViewer.addCylinder.mockReturnValue(newShape);
     mockViewer.addLabel.mockReturnValue(newLabel);
 
-    // Manually call what the toggle would do: re-add label
+    entry.visible = true;
+    entry.shape = mockViewer.addCylinder({
+      start: entry.start,
+      end: entry.end,
+      radius: 0.08,
+      dashed: true,
+      color: 'yellow',
+      fromCap: 1,
+      toCap: 1
+    });
     entry.label = mockViewer.addLabel(`${entry.distance.toFixed(2)} Å`, {
-      position: { x: (entry.shape.start.x + entry.shape.end.x) / 2, y: (entry.shape.start.y + entry.shape.end.y) / 2, z: (entry.shape.start.z + entry.shape.end.z) / 2 },
+      position: { x: (entry.start.x + entry.end.x) / 2, y: (entry.start.y + entry.end.y) / 2, z: (entry.start.z + entry.end.z) / 2 },
       backgroundOpacity: 0.6, fontSize: 12,
     });
     notifyStateChange();
 
-    expect(mockViewer.addLabel).toHaveBeenCalledTimes(1);
+    // Verify new objects, not original
+    expect(entry.shape).toBe(newShape);
     expect(entry.label).toBe(newLabel);
+    expect(entry.shape).not.toBe(originalShape);
     expect(entry.label).not.toBe(originalLabel);
+
+    // Verify label position matches midpoint of stored centroids
+    const lastLabelCall = mockViewer.addLabel.mock.calls[mockViewer.addLabel.mock.calls.length - 1];
+    const expectedX = (entry.start.x + entry.end.x) / 2;
+    const expectedY = (entry.start.y + entry.end.y) / 2;
+    const expectedZ = (entry.start.z + entry.end.z) / 2;
+    expect(lastLabelCall[1].position).toEqual({ x: expectedX, y: expectedY, z: expectedZ });
+
+    // Now remove - should remove the current (new) shape exactly once
+    mockViewer.removeShape.mockClear();
+    mockViewer.removeLabel.mockClear();
+    registry.execute('remove m2', ctx);
+    expect(mockViewer.removeShape).toHaveBeenCalledTimes(1);
+    expect(mockViewer.removeShape).toHaveBeenCalledWith(newShape);
+    expect(mockViewer.removeLabel).toHaveBeenCalledTimes(1);
+    expect(mockViewer.removeLabel).toHaveBeenCalledWith(newLabel);
+    expect(getState().measurements.has('m2')).toBe(false);
   });
 });

@@ -33,7 +33,7 @@ export function registerMeasureCommands(registry) {
         position: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2 },
         backgroundOpacity: 0.6, fontSize: 12,
       });
-      addMeasurement(name, { a: textA, b: textB, distance, shape, label });
+      addMeasurement(name, { a: textA, b: textB, distance, start, end, shape, label });
       scheduleRender();
       ctx.terminal.print(`Distance ${name}: ${distance.toFixed(2)} Å`, 'result');
     },
