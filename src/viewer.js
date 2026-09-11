@@ -88,12 +88,36 @@ export function addTrackedLabel(text, position) {
   viewer.addLabel(text, { position, ...labelStyle() });
 }
 
+/** @type {Array<function>} Callbacks that redraw labels this module does not track. */
+const labelRebuilders = [];
+
+/**
+ * Register a callback that redraws labels owned outside this module.
+ *
+ * Both label wipes below call viewer.removeAllLabels(), which destroys every
+ * label in the scene and not just the tracked ones. Owners of the others
+ * (measurements) would be left holding dead handles, so they register here and
+ * are called after each wipe to redraw and store fresh handles.
+ *
+ * @param {function} rebuild - Callback invoked after every label wipe.
+ */
+export function registerLabelRebuilder(rebuild) {
+  labelRebuilders.push(rebuild);
+}
+
+function runLabelRebuilders() {
+  for (const rebuild of labelRebuilders) {
+    rebuild();
+  }
+}
+
 /**
  * Remove all labels and clear the tracked list.
  */
 export function clearAllLabels() {
   viewer.removeAllLabels();
   trackedLabels = [];
+  runLabelRebuilders();
 }
 
 /**
@@ -102,12 +126,14 @@ export function clearAllLabels() {
  * Called after a theme change to update label colors.
  */
 export function refreshLabels() {
+  // Nothing tracked means nothing was wiped, so untracked labels stay valid.
   if (trackedLabels.length === 0) return;
   viewer.removeAllLabels();
   const style = labelStyle();
   for (const lbl of trackedLabels) {
     viewer.addLabel(lbl.text, { position: lbl.position, ...style });
   }
+  runLabelRebuilders();
   scheduleRender();
 }
 

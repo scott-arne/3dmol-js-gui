@@ -7,10 +7,30 @@
  * the handles and the state entry can never drift apart.
  */
 
-import { getViewer, scheduleRender } from './viewer.js';
+import { getViewer, registerLabelRebuilder, scheduleRender } from './viewer.js';
 import { getState, notifyStateChange, removeMeasurement } from './state.js';
 
 const CYLINDER_RADIUS = 0.08;
+
+/**
+ * Draw the distance label at the midpoint of a measurement.
+ *
+ * @param {object} entry - Measurement entry carrying start, end, and distance.
+ * @param {object} viewer - Viewer to draw into.
+ * @returns {*} The new label handle.
+ */
+function addMeasurementLabel(entry, viewer) {
+  const { start, end } = entry;
+  return viewer.addLabel(`${entry.distance.toFixed(2)} Å`, {
+    position: {
+      x: (start.x + end.x) / 2,
+      y: (start.y + end.y) / 2,
+      z: (start.z + end.z) / 2,
+    },
+    backgroundOpacity: 0.6,
+    fontSize: 12,
+  });
+}
 
 /**
  * Draw the cylinder and label for a measurement entry and store the handles on
@@ -31,15 +51,7 @@ export function createMeasurementGraphics(entry, viewer = getViewer()) {
     fromCap: 1,
     toCap: 1,
   });
-  entry.label = viewer.addLabel(`${entry.distance.toFixed(2)} Å`, {
-    position: {
-      x: (start.x + end.x) / 2,
-      y: (start.y + end.y) / 2,
-      z: (start.z + end.z) / 2,
-    },
-    backgroundOpacity: 0.6,
-    fontSize: 12,
-  });
+  entry.label = addMeasurementLabel(entry, viewer);
   return entry;
 }
 
@@ -126,3 +138,21 @@ export function clearMeasurements(viewer = getViewer()) {
   measurements.clear();
   return count;
 }
+
+// Registered on import rather than from an init step: every module that can
+// create a measurement imports this one, so the hook is installed before any
+// measurement can exist. Atom labeling and theme changes wipe every label in
+// the viewer, which would otherwise leave visible measurements labelless and
+// holding a dead handle.
+registerLabelRebuilder(() => {
+  const measurements = getState().measurements;
+  if (measurements.size === 0) return;
+  const viewer = getViewer();
+  for (const entry of measurements.values()) {
+    // The wipe already destroyed the old handle, so it is replaced rather than
+    // removed. Hidden measurements have no label to restore.
+    if (entry.visible !== false) {
+      entry.label = addMeasurementLabel(entry, viewer);
+    }
+  }
+});

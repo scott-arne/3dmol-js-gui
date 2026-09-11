@@ -53,6 +53,7 @@ import {
   addTrackedLabel,
   clearAllLabels,
   refreshLabels,
+  registerLabelRebuilder,
   scheduleRender,
   renderNow,
 } from '../src/viewer.js';
@@ -504,6 +505,34 @@ describe('viewer.js', () => {
       expect(mockViewer.removeAllLabels).not.toHaveBeenCalled();
       expect(mockViewer.addLabel).not.toHaveBeenCalled();
       expect(mockViewer.render).not.toHaveBeenCalled();
+    });
+
+    it('runs registered rebuilders after each wipe, once tracked labels are back', () => {
+      // Each entry records how many labels the viewer held when the rebuilder
+      // ran, which is what tells us it runs after the tracked labels return.
+      const addsBeforeRebuild = [];
+      registerLabelRebuilder(() => addsBeforeRebuild.push(mockViewer.addLabel.mock.calls.length));
+
+      addTrackedLabel('L1', { x: 0, y: 0, z: 0 });
+      addTrackedLabel('L2', { x: 1, y: 1, z: 1 });
+      mockViewer.addLabel.mockClear();
+
+      refreshLabels();
+      expect(addsBeforeRebuild).toEqual([2]);
+
+      mockViewer.addLabel.mockClear();
+      clearAllLabels();
+      expect(addsBeforeRebuild).toEqual([2, 0]);
+    });
+
+    it('does not run rebuilders when refreshLabels has nothing to wipe', () => {
+      const runs = [];
+      registerLabelRebuilder(() => runs.push(true));
+
+      refreshLabels();
+
+      expect(mockViewer.removeAllLabels).not.toHaveBeenCalled();
+      expect(runs).toEqual([]);
     });
   });
 

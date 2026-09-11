@@ -65,6 +65,7 @@ vi.mock('../src/viewer.js', () => ({
   orientView: vi.fn(),
   addTrackedLabel: vi.fn(),
   clearAllLabels: vi.fn(),
+  registerLabelRebuilder: vi.fn(),
   removeModel: vi.fn(),
   scheduleRender: vi.fn(),
 }));

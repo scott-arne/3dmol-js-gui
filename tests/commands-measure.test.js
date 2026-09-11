@@ -25,6 +25,7 @@ vi.mock('../src/viewer.js', () => ({
   getViewer: () => mockViewer,
   scheduleRender: vi.fn(),
   clearAllLabels: vi.fn(),
+  registerLabelRebuilder: vi.fn(),
 }));
 vi.mock('../src/commands/resolve-selection.js', () => ({
   resolveSelection: (text) => (atomResults.has(text)

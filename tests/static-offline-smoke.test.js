@@ -47,11 +47,22 @@ function runCommand(text) {
   document.querySelector('.terminal-send').click();
 }
 
-function clickFileMenuItem(label) {
-  document.querySelectorAll('.menubar-item')[0].click();
+function clickMenuItem(menuLabel, itemLabel) {
+  const menu = Array.from(document.querySelectorAll('.menubar-item'))
+    .find((el) => el.textContent.startsWith(menuLabel));
+  menu.click();
   const item = Array.from(document.querySelectorAll('.menubar-dropdown-item'))
-    .find((el) => el.textContent === label);
+    .find((el) => el.textContent === itemLabel);
   item.click();
+}
+
+function clickFileMenuItem(label) {
+  clickMenuItem('File', label);
+}
+
+function clickEntryAction(kind, name, button, value) {
+  document.querySelector(`[data-kind="${kind}"][data-name="${name}"] [data-btn="${button}"]`).click();
+  clickPopupItem(value);
 }
 
 function makeBounds() {
@@ -733,6 +744,13 @@ describe('static offline smoke fixture', () => {
       await flushStateUpdates();
     }
 
+    // refreshLabels only wipes the viewer when there is something tracked to
+    // rebuild, so the theme-change cases need real atom labels first.
+    async function addAtomLabels() {
+      runCommand('label resi 1, elem');
+      await flushStateUpdates();
+    }
+
     it('shows the measurement in the live sidebar after the distance command', async () => {
       const { getState } = await bootWithAtoms();
       // The loaded structure populates entryTree, which is the branch of
@@ -871,6 +889,122 @@ describe('static offline smoke fixture', () => {
       expect(mockViewer.removeShape).toHaveBeenCalledWith(shownShape);
       expect(getState().measurements.size).toBe(0);
       expect(document.querySelector('[data-kind="measurement"]')).toBeNull();
+    });
+
+    // Every path below wipes the viewer's labels wholesale, which takes the
+    // measurement labels with it even though nothing asked for that.
+    it('a theme change rebuilds the label of a visible measurement', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('shown');
+      await addMeasurement('hidden');
+      document.querySelector('[data-kind="measurement"][data-name="hidden"]').click();
+      await flushStateUpdates();
+      await addAtomLabels();
+      const staleLabel = getState().measurements.get('shown').label;
+      mockViewer.addLabel.mockClear();
+
+      clickMenuItem('Window', 'Light');
+      await flushStateUpdates();
+
+      const rebuilt = getState().measurements.get('shown').label;
+      expect(rebuilt).not.toBe(staleLabel);
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        '4.00 Å',
+        expect.objectContaining({ position: { x: 0, y: 2, z: 0 } }),
+      );
+      expect(getState().measurements.get('hidden').label).toBeNull();
+    });
+
+    it('unlabel rebuilds the label of a visible measurement', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('shown');
+      await addMeasurement('hidden');
+      document.querySelector('[data-kind="measurement"][data-name="hidden"]').click();
+      await flushStateUpdates();
+      await addAtomLabels();
+      const staleLabel = getState().measurements.get('shown').label;
+      mockViewer.addLabel.mockClear();
+
+      runCommand('unlabel');
+      await flushStateUpdates();
+
+      const rebuilt = getState().measurements.get('shown').label;
+      expect(rebuilt).not.toBe(staleLabel);
+      // Only the measurement label comes back; the atom labels are gone for good.
+      expect(mockViewer.addLabel).toHaveBeenCalledTimes(1);
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        '4.00 Å',
+        expect.objectContaining({ position: { x: 0, y: 2, z: 0 } }),
+      );
+      expect(getState().measurements.get('hidden').label).toBeNull();
+    });
+
+    it('clearing atom labels from the sidebar rebuilds the measurement label', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('shown');
+      await addAtomLabels();
+      const staleLabel = getState().measurements.get('shown').label;
+      mockViewer.addLabel.mockClear();
+
+      clickEntryAction('object', 'static-water', 'L', 'clear');
+      await flushStateUpdates();
+
+      const rebuilt = getState().measurements.get('shown').label;
+      expect(rebuilt).not.toBe(staleLabel);
+      expect(mockViewer.addLabel).toHaveBeenCalledTimes(1);
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        '4.00 Å',
+        expect.objectContaining({ position: { x: 0, y: 2, z: 0 } }),
+      );
+    });
+
+    it('re-applying atom labels from the sidebar rebuilds the measurement label', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('shown');
+      await addAtomLabels();
+      const staleLabel = getState().measurements.get('shown').label;
+      mockViewer.addLabel.mockClear();
+
+      clickEntryAction('object', 'static-water', 'L', 'elem');
+      await flushStateUpdates();
+
+      const rebuilt = getState().measurements.get('shown').label;
+      expect(rebuilt).not.toBe(staleLabel);
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        '4.00 Å',
+        expect.objectContaining({ position: { x: 0, y: 2, z: 0 } }),
+      );
+    });
+
+    it('hide and remove release the handles from the latest rebuild', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('d1');
+      await addMeasurement('d2');
+      await addAtomLabels();
+      const staleOne = getState().measurements.get('d1').label;
+      const staleTwo = getState().measurements.get('d2').label;
+
+      clickMenuItem('Window', 'Light');
+      await flushStateUpdates();
+
+      const rebuiltOne = getState().measurements.get('d1').label;
+      const rebuiltTwo = getState().measurements.get('d2').label;
+      mockViewer.removeShape.mockClear();
+      mockViewer.removeLabel.mockClear();
+
+      document.querySelector('[data-kind="measurement"][data-name="d1"]').click();
+      await flushStateUpdates();
+      runCommand('remove d2');
+      await flushStateUpdates();
+
+      expect(mockViewer.removeLabel).toHaveBeenCalledTimes(2);
+      expect(mockViewer.removeLabel).toHaveBeenCalledWith(rebuiltOne);
+      expect(mockViewer.removeLabel).toHaveBeenCalledWith(rebuiltTwo);
+      expect(mockViewer.removeLabel).not.toHaveBeenCalledWith(staleOne);
+      expect(mockViewer.removeLabel).not.toHaveBeenCalledWith(staleTwo);
+      expect(mockViewer.removeShape).toHaveBeenCalledTimes(2);
+      expect(getState().measurements.get('d1').label).toBeNull();
+      expect(getState().measurements.has('d2')).toBe(false);
     });
   });
 
