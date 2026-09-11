@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCommandRegistry } from '../src/commands/registry.js';
 import { registerMeasureCommands } from '../src/commands/measure.js';
 import { registerEditingCommands } from '../src/commands/editing.js';
-import { getState, removeMeasurement, buildDefaultTree, notifyStateChange } from '../src/state.js';
+import { getState, removeMeasurement } from '../src/state.js';
 
 const mockViewer = {
   selectedAtoms: vi.fn(),
-  addCylinder: vi.fn(() => ({ id: 'cyl', hidden: false })),
+  addCylinder: vi.fn(() => ({ id: 'cyl' })),
   addLabel: vi.fn(() => ({ id: 'lbl' })),
   removeShape: vi.fn(),
   removeLabel: vi.fn((label) => {
@@ -16,10 +16,21 @@ const mockViewer = {
   }),
 };
 
-vi.mock('../src/viewer.js', () => ({ getViewer: () => mockViewer, scheduleRender: vi.fn() }));
+// Selections that resolve to atoms rather than to a spec. Atom-level results
+// are what the multi-model regression below turns on, so tests opt in per
+// selection text.
+const atomResults = new Map();
+
+vi.mock('../src/viewer.js', () => ({
+  getViewer: () => mockViewer,
+  scheduleRender: vi.fn(),
+  clearAllLabels: vi.fn(),
+}));
 vi.mock('../src/commands/resolve-selection.js', () => ({
-  resolveSelection: (text) => ({ text }),
-  getSelSpec: (result) => ({ sel: result.text }),
+  resolveSelection: (text) => (atomResults.has(text)
+    ? { atoms: atomResults.get(text) }
+    : { spec: { sel: text } }),
+  getSelSpec: (result) => (result.spec ? result.spec : { serial: result.atoms.map((a) => a.serial) }),
 }));
 vi.mock('../src/highlight.js', () => ({
   renderHighlight: vi.fn(),
@@ -38,6 +49,7 @@ describe('distance', () => {
     terminal = { lines: [], print(msg, type) { this.lines.push({ msg, type }); } };
     ctx = { terminal };
     for (const name of [...getState().measurements.keys()]) removeMeasurement(name);
+    atomResults.clear();
     mockViewer.selectedAtoms.mockReset();
     mockViewer.addCylinder.mockClear();
     mockViewer.addLabel.mockClear();
@@ -49,8 +61,16 @@ describe('distance', () => {
     mockViewer.selectedAtoms.mockImplementation(({ sel }) =>
       sel === 'resi 1' ? [{ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }] : [{ x: 1, y: 4, z: 0 }]);
     registry.execute('distance resi 1, resi 2, d1', ctx);
-    expect(mockViewer.addCylinder).toHaveBeenCalledWith(expect.objectContaining({ start: { x: 1, y: 0, z: 0 }, end: { x: 1, y: 4, z: 0 }, dashed: true }));
+    expect(mockViewer.addCylinder).toHaveBeenCalledWith(expect.objectContaining({
+      start: { x: 1, y: 0, z: 0 },
+      end: { x: 1, y: 4, z: 0 },
+      radius: 0.08,
+      dashed: true,
+      fromCap: 1,
+      toCap: 1,
+    }));
     expect(mockViewer.addLabel.mock.calls[0][0]).toBe('4.00 Å');
+    expect(mockViewer.addLabel.mock.calls[0][1].position).toEqual({ x: 1, y: 2, z: 0 });
     expect(getState().measurements.get('d1').distance).toBeCloseTo(4);
     expect(terminal.lines[0].msg).toBe('Distance d1: 4.00 Å');
   });
@@ -66,117 +86,49 @@ describe('distance', () => {
   it('remove deletes the shapes and the state entry', () => {
     mockViewer.selectedAtoms.mockImplementation(() => [{ x: 0, y: 0, z: 0 }]);
     registry.execute('distance a, b, d2', ctx);
-    const entry = removeMeasurement('d2');
-    expect(entry.shape.id).toBe('cyl');
+    const { shape, label } = getState().measurements.get('d2');
+
+    registry.execute('remove d2', ctx);
+
+    expect(mockViewer.removeShape).toHaveBeenCalledTimes(1);
+    expect(mockViewer.removeShape).toHaveBeenCalledWith(shape);
+    expect(mockViewer.removeLabel).toHaveBeenCalledTimes(1);
+    expect(mockViewer.removeLabel).toHaveBeenCalledWith(label);
     expect(getState().measurements.has('d2')).toBe(false);
   });
 
-  it('produces a collapsed: false group node in the tree', () => {
+  it('rejects a name that is already taken instead of orphaning its graphics', () => {
     mockViewer.selectedAtoms.mockImplementation(() => [{ x: 0, y: 0, z: 0 }]);
-    registry.execute('distance a, b, m1', ctx);
-    const tree = buildDefaultTree(getState());
-    const measurementsGroup = tree.find(node => node.type === 'group' && node.name === 'Measurements');
-    expect(measurementsGroup).toEqual({
-      type: 'group',
-      name: 'Measurements',
-      collapsed: false,
-      children: [{ type: 'measurement', name: 'm1' }],
-    });
+    registry.execute('distance a, b, dup', ctx);
+    const first = getState().measurements.get('dup');
+    mockViewer.addCylinder.mockClear();
+    mockViewer.addLabel.mockClear();
+
+    expect(() => registry.execute('distance a, b, dup', ctx))
+      .toThrow('distance: measurement "dup" already exists; remove it first');
+
+    expect(mockViewer.addCylinder).not.toHaveBeenCalled();
+    expect(mockViewer.addLabel).not.toHaveBeenCalled();
+    expect(getState().measurements.get('dup')).toBe(first);
   });
 
-  it('handles removal after hide without calling removeLabel or removeShape on null', () => {
-    mockViewer.selectedAtoms.mockImplementation(() => [{ x: 0, y: 0, z: 0 }]);
-    mockViewer.addCylinder.mockReturnValue({ id: 'cyl', hidden: false });
-    registry.execute('distance a, b, m1', ctx);
-
-    const entry = getState().measurements.get('m1');
-    expect(entry.label).toBeTruthy();
-    expect(entry.shape).toBeTruthy();
-
-    // Simulate hide: remove both shape and label, set to null
-    mockViewer.removeShape(entry.shape);
-    mockViewer.removeLabel(entry.label);
-    entry.shape = null;
-    entry.label = null;
-    entry.visible = false;
-    notifyStateChange();
-
-    expect(entry.label).toBe(null);
-    expect(entry.shape).toBe(null);
-    mockViewer.removeLabel.mockClear();
-    mockViewer.removeShape.mockClear();
-
-    // Now remove the measurement - should not call removeLabel or removeShape
-    registry.execute('remove m1', ctx);
-    expect(mockViewer.removeShape).not.toHaveBeenCalled();
-    expect(mockViewer.removeLabel).not.toHaveBeenCalled();
-    expect(getState().measurements.has('m1')).toBe(false);
-  });
-
-  it('recreates shape and label when showing after hide, and remove afterwards removes current shape once', () => {
-    mockViewer.selectedAtoms.mockImplementation(() => [{ x: 0, y: 0, z: 0 }]);
-    registry.execute('distance a, b, m2', ctx);
-
-    const entry = getState().measurements.get('m2');
-    const originalLabel = entry.label;
-    const originalShape = entry.shape;
-    expect(originalLabel).toBeTruthy();
-    expect(originalShape).toBeTruthy();
-
-    // Simulate hide: remove both, set to null
-    mockViewer.removeShape(entry.shape);
-    mockViewer.removeLabel(entry.label);
-    entry.shape = null;
-    entry.label = null;
-    entry.visible = false;
-    notifyStateChange();
-
-    expect(entry.label).toBe(null);
-    expect(entry.shape).toBe(null);
-
-    // Simulate show: recreate both from stored centroids
-    const newShape = { id: 'cyl-new', hidden: false };
-    const newLabel = { id: 'lbl-new' };
-    mockViewer.addCylinder.mockReturnValue(newShape);
-    mockViewer.addLabel.mockReturnValue(newLabel);
-
-    entry.visible = true;
-    entry.shape = mockViewer.addCylinder({
-      start: entry.start,
-      end: entry.end,
-      radius: 0.08,
-      dashed: true,
-      color: 'yellow',
-      fromCap: 1,
-      toCap: 1
+  it('uses the resolved atoms directly so duplicate serials in other models are excluded', () => {
+    // The same serial exists in both loaded models; only the first model's
+    // atom was selected.
+    const selected = [{ serial: 1, x: 0, y: 0, z: 0 }];
+    atomResults.set('sele_a', selected);
+    mockViewer.selectedAtoms.mockImplementation((spec) => {
+      if (spec && Array.isArray(spec.serial)) {
+        return [{ serial: 1, x: 0, y: 0, z: 0 }, { serial: 1, x: 10, y: 0, z: 0 }];
+      }
+      return [{ x: 0, y: 6, z: 0 }];
     });
-    entry.label = mockViewer.addLabel(`${entry.distance.toFixed(2)} Å`, {
-      position: { x: (entry.start.x + entry.end.x) / 2, y: (entry.start.y + entry.end.y) / 2, z: (entry.start.z + entry.end.z) / 2 },
-      backgroundOpacity: 0.6, fontSize: 12,
-    });
-    notifyStateChange();
 
-    // Verify new objects, not original
-    expect(entry.shape).toBe(newShape);
-    expect(entry.label).toBe(newLabel);
-    expect(entry.shape).not.toBe(originalShape);
-    expect(entry.label).not.toBe(originalLabel);
+    registry.execute('distance sele_a, resi 2, d3', ctx);
 
-    // Verify label position matches midpoint of stored centroids
-    const lastLabelCall = mockViewer.addLabel.mock.calls[mockViewer.addLabel.mock.calls.length - 1];
-    const expectedX = (entry.start.x + entry.end.x) / 2;
-    const expectedY = (entry.start.y + entry.end.y) / 2;
-    const expectedZ = (entry.start.z + entry.end.z) / 2;
-    expect(lastLabelCall[1].position).toEqual({ x: expectedX, y: expectedY, z: expectedZ });
-
-    // Now remove - should remove the current (new) shape exactly once
-    mockViewer.removeShape.mockClear();
-    mockViewer.removeLabel.mockClear();
-    registry.execute('remove m2', ctx);
-    expect(mockViewer.removeShape).toHaveBeenCalledTimes(1);
-    expect(mockViewer.removeShape).toHaveBeenCalledWith(newShape);
-    expect(mockViewer.removeLabel).toHaveBeenCalledTimes(1);
-    expect(mockViewer.removeLabel).toHaveBeenCalledWith(newLabel);
-    expect(getState().measurements.has('m2')).toBe(false);
+    expect(mockViewer.selectedAtoms).not.toHaveBeenCalledWith(expect.objectContaining({ serial: [1] }));
+    const entry = getState().measurements.get('d3');
+    expect(entry.start).toEqual({ x: 0, y: 0, z: 0 });
+    expect(entry.distance).toBeCloseTo(6);
   });
 });

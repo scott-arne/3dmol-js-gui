@@ -1,5 +1,6 @@
 import { clearAllLabels, getViewer, scheduleRender } from './viewer.js';
 import { clearHighlight } from './highlight.js';
+import { clearMeasurements } from './measurements.js';
 import { getState, notifyStateChange } from './state.js';
 
 function requireService(service, methodName, label) {
@@ -32,7 +33,8 @@ export function clearScene(options = {}) {
     state.selections.size +
     state.surfaces.size +
     state.maps.size +
-    state.isosurfaces.size;
+    state.isosurfaces.size +
+    state.measurements.size;
 
   if (surfaceNames.length > 0) {
     requireService(options.surfaceService, 'removeSurface', 'Surface');
@@ -59,6 +61,10 @@ export function clearScene(options = {}) {
   for (const isoName of orphanIsosurfaceNames) {
     options.mapService.removeIsosurface(isoName);
   }
+
+  // Must run before clearAllLabels(): that drops every label in the viewer at
+  // once, which would leave the measurement entries pointing at dead handles.
+  clearMeasurements(viewer);
 
   state.objects.clear();
   state.selections.clear();

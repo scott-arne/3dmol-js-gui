@@ -6,6 +6,8 @@ import { vi } from 'vitest';
 export function createMockViewer() {
   const atoms = [];
   let nextSurfaceId = 1;
+  let nextShapeId = 1;
+  let nextLabelId = 1;
   let view = [0, 0, 0, 0, 0, 0, 0, 1];
 
   return {
@@ -26,9 +28,13 @@ export function createMockViewer() {
     addSphere: vi.fn(() => ({})),
     addBox: vi.fn(() => ({})),
     addIsosurface: vi.fn(() => ({})),
+    // Distinct handles per call: callers that recreate graphics can only be
+    // checked for leaks if the new handle is distinguishable from the old one.
+    addCylinder: vi.fn(() => ({ kind: 'cylinder', id: nextShapeId++ })),
     removeShape: vi.fn(),
     removeAllShapes: vi.fn(),
-    addLabel: vi.fn(),
+    addLabel: vi.fn(() => ({ kind: 'label', id: nextLabelId++ })),
+    removeLabel: vi.fn(),
     removeAllLabels: vi.fn(),
     center: vi.fn(),
     zoomTo: vi.fn(),

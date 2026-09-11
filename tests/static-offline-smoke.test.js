@@ -41,6 +41,19 @@ function clickPopupItem(value) {
   document.querySelector(`[data-value="${value}"]`).click();
 }
 
+function runCommand(text) {
+  const input = document.querySelector('.terminal-input');
+  input.value = text;
+  document.querySelector('.terminal-send').click();
+}
+
+function clickFileMenuItem(label) {
+  document.querySelectorAll('.menubar-item')[0].click();
+  const item = Array.from(document.querySelectorAll('.menubar-dropdown-item'))
+    .find((el) => el.textContent === label);
+  item.click();
+}
+
 function makeBounds() {
   return {
     min: { x: 0, y: 0, z: 0 },
@@ -698,6 +711,167 @@ describe('static offline smoke fixture', () => {
 
     expect(mockViewer.selectedAtoms).toHaveBeenCalledWith({ resn: 'LIG' });
     expect(mockViewer.zoomTo).toHaveBeenCalledWith({ resn: 'LIG' });
+  });
+
+  describe('distance measurements', () => {
+    // The whole feature runs through the booted app: the command draws, the
+    // sidebar renders from the same state the command wrote, and the row's own
+    // controls drive the lifecycle. Simulating any of those steps in the test
+    // would stop it from catching the wiring gaps this covers.
+    async function bootWithAtoms() {
+      const app = await bootFixtureApp();
+      app.mockViewer._addAtoms([
+        { serial: 1, resi: 1, chain: 'A', atom: 'O', elem: 'O', x: 0, y: 0, z: 0 },
+        { serial: 2, resi: 2, chain: 'A', atom: 'O', elem: 'O', x: 0, y: 4, z: 0 },
+      ]);
+      await flushStateUpdates();
+      return app;
+    }
+
+    async function addMeasurement(name) {
+      runCommand(`distance resi 1, resi 2, ${name}`);
+      await flushStateUpdates();
+    }
+
+    it('shows the measurement in the live sidebar after the distance command', async () => {
+      const { getState } = await bootWithAtoms();
+      // The loaded structure populates entryTree, which is the branch of
+      // refresh a real session renders through.
+      expect(getState().entryTree.length).toBeGreaterThan(0);
+
+      await addMeasurement('d1');
+
+      expect(getState().measurements.get('d1').distance).toBeCloseTo(4);
+      const row = document.querySelector('[data-kind="measurement"][data-name="d1"]');
+      expect(row).not.toBeNull();
+      expect(row.querySelector('.sidebar-object-name').textContent).toBe('d1 (4.00 Å)');
+      expect(row.querySelector('.sidebar-btn[data-btn="A"]')).not.toBeNull();
+      expect(document.querySelector('[data-kind="measurements-header"]')).not.toBeNull();
+    });
+
+    it('keeps the row and swaps the graphics when its visibility is clicked', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('d1');
+
+      const row = document.querySelector('[data-kind="measurement"][data-name="d1"]');
+      const drawn = getState().measurements.get('d1');
+      const firstShape = drawn.shape;
+      const firstLabel = drawn.label;
+      mockViewer.removeShape.mockClear();
+      mockViewer.removeLabel.mockClear();
+
+      row.click();
+      await flushStateUpdates();
+
+      expect(document.querySelector('[data-kind="measurement"][data-name="d1"]')).toBe(row);
+      expect(row.classList.contains('dimmed')).toBe(true);
+      expect(mockViewer.removeShape).toHaveBeenCalledWith(firstShape);
+      expect(mockViewer.removeLabel).toHaveBeenCalledWith(firstLabel);
+      expect(getState().measurements.get('d1')).toMatchObject({
+        visible: false,
+        shape: null,
+        label: null,
+      });
+
+      mockViewer.addCylinder.mockClear();
+      mockViewer.addLabel.mockClear();
+
+      row.click();
+      await flushStateUpdates();
+
+      const shown = getState().measurements.get('d1');
+      expect(shown.visible).toBe(true);
+      expect(shown.shape).not.toBe(firstShape);
+      expect(shown.label).not.toBe(firstLabel);
+      expect(mockViewer.addCylinder).toHaveBeenCalledWith(expect.objectContaining({
+        start: shown.start,
+        end: shown.end,
+        dashed: true,
+      }));
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        '4.00 Å',
+        expect.objectContaining({ position: { x: 0, y: 2, z: 0 } }),
+      );
+      expect(document.querySelector('[data-kind="measurement"][data-name="d1"]')).toBe(row);
+      expect(row.classList.contains('dimmed')).toBe(false);
+    });
+
+    it('deletes the row and its graphics exactly once from the row action menu', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('d1');
+      const { shape, label } = getState().measurements.get('d1');
+      mockViewer.removeShape.mockClear();
+      mockViewer.removeLabel.mockClear();
+
+      document.querySelector('[data-kind="measurement"][data-name="d1"] [data-btn="A"]').click();
+      clickPopupItem('delete');
+      await flushStateUpdates();
+
+      expect(mockViewer.removeShape).toHaveBeenCalledTimes(1);
+      expect(mockViewer.removeShape).toHaveBeenCalledWith(shape);
+      expect(mockViewer.removeLabel).toHaveBeenCalledTimes(1);
+      expect(mockViewer.removeLabel).toHaveBeenCalledWith(label);
+      expect(getState().measurements.has('d1')).toBe(false);
+      expect(document.querySelector('[data-kind="measurement"][data-name="d1"]')).toBeNull();
+      expect(document.querySelector('[data-kind="measurements-header"]')).toBeNull();
+    });
+
+    it('removes a hidden measurement without touching released handles', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('d1');
+      document.querySelector('[data-kind="measurement"][data-name="d1"]').click();
+      await flushStateUpdates();
+      mockViewer.removeShape.mockClear();
+      mockViewer.removeLabel.mockClear();
+
+      runCommand('remove d1');
+      await flushStateUpdates();
+
+      expect(mockViewer.removeShape).not.toHaveBeenCalled();
+      expect(mockViewer.removeLabel).not.toHaveBeenCalled();
+      expect(getState().measurements.has('d1')).toBe(false);
+      expect(document.querySelector('[data-kind="measurement"][data-name="d1"]')).toBeNull();
+    });
+
+    it('the clear command drops visible and hidden measurements', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('shown');
+      await addMeasurement('hidden');
+      const shownShape = getState().measurements.get('shown').shape;
+      const shownLabel = getState().measurements.get('shown').label;
+      document.querySelector('[data-kind="measurement"][data-name="hidden"]').click();
+      await flushStateUpdates();
+      mockViewer.removeShape.mockClear();
+      mockViewer.removeLabel.mockClear();
+
+      runCommand('clear');
+      await flushStateUpdates();
+
+      expect(mockViewer.removeShape).toHaveBeenCalledTimes(1);
+      expect(mockViewer.removeShape).toHaveBeenCalledWith(shownShape);
+      expect(mockViewer.removeLabel).toHaveBeenCalledTimes(1);
+      expect(mockViewer.removeLabel).toHaveBeenCalledWith(shownLabel);
+      expect(getState().measurements.size).toBe(0);
+      expect(document.querySelector('[data-kind="measurement"]')).toBeNull();
+    });
+
+    it('the File menu Clear drops visible and hidden measurements', async () => {
+      const { mockViewer, getState } = await bootWithAtoms();
+      await addMeasurement('shown');
+      await addMeasurement('hidden');
+      const shownShape = getState().measurements.get('shown').shape;
+      document.querySelector('[data-kind="measurement"][data-name="hidden"]').click();
+      await flushStateUpdates();
+      mockViewer.removeShape.mockClear();
+
+      clickFileMenuItem('Clear');
+      await flushStateUpdates();
+
+      expect(mockViewer.removeShape).toHaveBeenCalledTimes(1);
+      expect(mockViewer.removeShape).toHaveBeenCalledWith(shownShape);
+      expect(getState().measurements.size).toBe(0);
+      expect(document.querySelector('[data-kind="measurement"]')).toBeNull();
+    });
   });
 
   describe('embedder API', () => {

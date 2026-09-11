@@ -45,8 +45,8 @@ import {
   findTreeNode,
   collectEntryNames,
   getNextIsosurfaceName,
-  removeMeasurement,
 } from './state.js';
+import { deleteMeasurement, setMeasurementVisible } from './measurements.js';
 import { createCommandRegistry, createCommandContext } from './commands/registry.js';
 import { registerAllCommands } from './commands/index.js';
 import { registerMeasureCommands } from './commands/measure.js';
@@ -784,49 +784,17 @@ const sidebar = createSidebar(document.getElementById('sidebar-container'), {
   onToggleMeasurementVisibility(name) {
     const measurement = getState().measurements.get(name);
     if (!measurement) return;
-    measurement.visible = !measurement.visible;
-    const viewer = getViewer();
-    const start = measurement.start;
-    const end = measurement.end;
-    if (measurement.visible) {
-      // Showing: recreate both shape and label from stored centroids
-      measurement.shape = viewer.addCylinder({ start, end, radius: 0.08, dashed: true, color: 'yellow', fromCap: 1, toCap: 1 });
-      measurement.label = viewer.addLabel(`${measurement.distance.toFixed(2)} Å`, {
-        position: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2 },
-        backgroundOpacity: 0.6, fontSize: 12,
-      });
-    } else {
-      // Hiding: remove both shape and label, set references to null
-      if (measurement.shape) {
-        viewer.removeShape(measurement.shape);
-        measurement.shape = null;
-      }
-      if (measurement.label) {
-        viewer.removeLabel(measurement.label);
-        measurement.label = null;
-      }
-    }
-    scheduleRender();
-    notifyStateChange();
-    terminal.print(`${measurement.visible ? 'Showing' : 'Hiding'} measurement "${name}"`, 'result');
+    const visible = measurement.visible === false;
+    if (!setMeasurementVisible(name, visible)) return;
+    terminal.print(`${visible ? 'Showing' : 'Hiding'} measurement "${name}"`, 'result');
   },
 
   onMeasurementAction(name, action) {
-    const measurement = getState().measurements.get(name);
-    if (!measurement) return;
-
     switch (action) {
       case 'delete': {
-        const viewer = getViewer();
-        if (measurement.shape) {
-          viewer.removeShape(measurement.shape);
+        if (deleteMeasurement(name)) {
+          terminal.print(`Deleted measurement "${name}"`, 'result');
         }
-        if (measurement.label) {
-          viewer.removeLabel(measurement.label);
-        }
-        removeMeasurement(name);
-        scheduleRender();
-        terminal.print(`Deleted measurement "${name}"`, 'result');
         break;
       }
     }

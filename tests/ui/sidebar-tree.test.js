@@ -58,15 +58,30 @@ function makeIsosurface(overrides = {}) {
   };
 }
 
+function makeMeasurement(overrides = {}) {
+  return {
+    a: 'resi 1',
+    b: 'resi 2',
+    distance: 4,
+    start: { x: 0, y: 0, z: 0 },
+    end: { x: 0, y: 4, z: 0 },
+    shape: { id: 'cyl' },
+    label: { id: 'lbl' },
+    visible: true,
+    ...overrides,
+  };
+}
+
 function makeTreeState({
   objects = new Map(),
   selections = new Map(),
   surfaces = new Map(),
   maps = new Map(),
   isosurfaces = new Map(),
+  measurements = new Map(),
   entryTree = [],
 } = {}) {
-  return { objects, selections, surfaces, maps, isosurfaces, entryTree };
+  return { objects, selections, surfaces, maps, isosurfaces, measurements, entryTree };
 }
 
 describe('Sidebar tree-based rendering', () => {
@@ -116,6 +131,8 @@ describe('Sidebar tree-based rendering', () => {
       onIsosurfaceAction: vi.fn(),
       onIsosurfaceStyle: vi.fn(),
       onIsosurfaceColor: vi.fn(),
+      onToggleMeasurementVisibility: vi.fn(),
+      onMeasurementAction: vi.fn(),
     };
 
     sidebar = createSidebar(container, callbacks);
@@ -626,6 +643,81 @@ describe('Sidebar tree-based rendering', () => {
 
       const childRowAfter = container.querySelector('[data-name="mol1"]');
       expect(childRowAfter).toBe(childRow);
+    });
+  });
+
+  describe('measurement rendering', () => {
+    it('renders a Measurements section from state while entryTree is populated', () => {
+      const objects = new Map([['mol1', makeObject()]]);
+      const measurements = new Map([['d1', makeMeasurement()]]);
+      const entryTree = [{ type: 'object', name: 'mol1' }];
+      sidebar.refresh(makeTreeState({ objects, measurements, entryTree }));
+
+      const header = container.querySelector('[data-kind="measurements-header"]');
+      expect(header).not.toBeNull();
+      const row = container.querySelector('[data-kind="measurement"][data-name="d1"]');
+      expect(row).not.toBeNull();
+      expect(row.querySelector('.sidebar-object-name').textContent).toBe('d1 (4.00 Å)');
+    });
+
+    it('renders a Measurements section with an empty entryTree', () => {
+      const measurements = new Map([['d1', makeMeasurement()]]);
+      sidebar.refresh(makeTreeState({ measurements }));
+
+      expect(container.querySelector('[data-kind="measurements-header"]')).not.toBeNull();
+      expect(container.querySelector('[data-kind="measurement"][data-name="d1"]')).not.toBeNull();
+    });
+
+    it('uses a dedicated header rather than a user group with generic actions', () => {
+      const measurements = new Map([['d1', makeMeasurement()]]);
+      sidebar.refresh(makeTreeState({ measurements }));
+
+      expect(container.querySelector('[data-kind="group"][data-name="Measurements"]')).toBeNull();
+      const header = container.querySelector('[data-kind="measurements-header"]');
+      expect(header.querySelectorAll('.sidebar-btn').length).toBe(0);
+      expect(header.querySelector('.sidebar-zone-toggle')).toBeNull();
+    });
+
+    it('keeps the measurement row across consecutive refreshes', () => {
+      const objects = new Map([['mol1', makeObject()]]);
+      const measurements = new Map([['d1', makeMeasurement()]]);
+      const entryTree = [{ type: 'object', name: 'mol1' }];
+      sidebar.refresh(makeTreeState({ objects, measurements, entryTree }));
+
+      const row = container.querySelector('[data-kind="measurement"][data-name="d1"]');
+      expect(row).not.toBeNull();
+
+      measurements.set('d1', makeMeasurement({ visible: false, shape: null, label: null }));
+      sidebar.refresh(makeTreeState({ objects, measurements, entryTree }));
+
+      const rowAfter = container.querySelector('[data-kind="measurement"][data-name="d1"]');
+      expect(rowAfter).toBe(row);
+      expect(rowAfter.classList.contains('dimmed')).toBe(true);
+    });
+
+    it('drops the section once the last measurement is gone', () => {
+      const measurements = new Map([['d1', makeMeasurement()]]);
+      sidebar.refresh(makeTreeState({ measurements }));
+      expect(container.querySelector('[data-kind="measurement"][data-name="d1"]')).not.toBeNull();
+
+      measurements.delete('d1');
+      sidebar.refresh(makeTreeState({ measurements }));
+
+      expect(container.querySelector('[data-kind="measurement"][data-name="d1"]')).toBeNull();
+      expect(container.querySelector('[data-kind="measurements-header"]')).toBeNull();
+    });
+
+    it('routes row clicks and the Delete action to the measurement callbacks', () => {
+      const measurements = new Map([['d1', makeMeasurement()]]);
+      sidebar.refresh(makeTreeState({ measurements }));
+
+      const row = container.querySelector('[data-kind="measurement"][data-name="d1"]');
+      row.click();
+      expect(callbacks.onToggleMeasurementVisibility).toHaveBeenCalledWith('d1');
+
+      row.querySelector('.sidebar-btn[data-btn="A"]').click();
+      document.querySelector('.popup-menu [data-value="delete"]').click();
+      expect(callbacks.onMeasurementAction).toHaveBeenCalledWith('d1', 'delete');
     });
   });
 

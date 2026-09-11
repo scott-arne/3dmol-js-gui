@@ -41,7 +41,11 @@ const TYPE_GLYPHS = {
   isosurface: '◇',
   selection: '&',
   group: 'G',
+  measurement: '↔',
 };
+
+/** Fixed name of the app-owned measurements section. */
+const MEASUREMENTS_SECTION_NAME = 'Measurements';
 
 function buildTypeGlyph(type) {
   const span = document.createElement('span');
@@ -1396,9 +1400,30 @@ export function createSidebar(container, callbacks) {
     return row;
   }
 
+  /**
+   * Build the header that introduces the measurement rows.
+   *
+   * Measurements are an app-owned section rather than a user group: the generic
+   * group controls (enable, disable, delete, collapse) act on named entries and
+   * on collectEntryNames, neither of which knows about measurements, so the
+   * header deliberately carries no buttons or toggle zones.
+   */
+  function buildMeasurementsHeader() {
+    const header = document.createElement('div');
+    header.className = 'sidebar-group-header sidebar-measurements-header';
+    header.dataset.kind = 'measurements-header';
+    header.dataset.name = MEASUREMENTS_SECTION_NAME;
+    header.appendChild(buildTypeGlyph('measurement'));
+    const nameEl = document.createElement('span');
+    nameEl.className = 'sidebar-group-name';
+    nameEl.textContent = MEASUREMENTS_SECTION_NAME;
+    header.appendChild(nameEl);
+    return header;
+  }
+
   function buildMeasurementRow(name, measurement) {
     const row = document.createElement('div');
-    row.className = 'sidebar-object sidebar-surface';
+    row.className = 'sidebar-object sidebar-measurement';
     const visible = measurement.visible !== false;
     if (!visible) {
       row.classList.add('dimmed');
@@ -1412,7 +1437,7 @@ export function createSidebar(container, callbacks) {
     });
 
     const icon = document.createElement('span');
-    icon.className = 'sidebar-entry-icon sidebar-surface-icon';
+    icon.className = 'sidebar-entry-icon sidebar-measurement-icon';
     if (visible) {
       icon.classList.add('active');
     }
@@ -1661,6 +1686,26 @@ export function createSidebar(container, callbacks) {
       }
     } else if (node.type === 'isosurface') {
       out.push({ key: `isosurface:${node.name}`, type: 'isosurface', node });
+    } else if (node.type === 'measurement') {
+      out.push({ key: `measurement:${node.name}`, type: 'measurement', node });
+    }
+  }
+
+  /**
+   * Append the measurements section descriptors, if there is anything to show.
+   *
+   * The rows come straight from state.measurements rather than from entryTree,
+   * so they survive both rendering branches and every incremental refresh.
+   */
+  function addMeasurementKeys(state, out) {
+    if (!state.measurements || state.measurements.size === 0) return;
+    out.push({
+      key: `measurements-header:${MEASUREMENTS_SECTION_NAME}`,
+      type: 'measurements-header',
+      node: { type: 'measurements-header', name: MEASUREMENTS_SECTION_NAME },
+    });
+    for (const name of state.measurements.keys()) {
+      addExpectedKeys({ type: 'measurement', name }, out);
     }
   }
 
@@ -1731,8 +1776,10 @@ export function createSidebar(container, callbacks) {
   function updateMeasurementRow(row, measurement) {
     const visible = measurement.visible !== false;
     row.classList.toggle('dimmed', !visible);
-    const icon = row.querySelector('.sidebar-surface-icon');
+    const icon = row.querySelector('.sidebar-measurement-icon');
     if (icon) icon.classList.toggle('active', visible);
+    const nameEl = row.querySelector('.sidebar-object-name');
+    if (nameEl) nameEl.textContent = `${row.dataset.name} (${measurement.distance.toFixed(2)} Å)`;
   }
 
   /**
@@ -1902,6 +1949,8 @@ export function createSidebar(container, callbacks) {
         row.dataset.name = desc.node.name;
         return row;
       }
+      case 'measurements-header':
+        return buildMeasurementsHeader();
       case 'measurement': {
         const measurement = state.measurements.get(desc.node.name);
         if (!measurement) return null;
@@ -1986,6 +2035,7 @@ export function createSidebar(container, callbacks) {
             if (measurement) updateMeasurementRow(existing, measurement);
             break;
           }
+          // measurements-header: static content, nothing to update
           case 'group-header':
             updateGroupHeader(existing, desc.node);
             break;
@@ -2059,7 +2109,8 @@ export function createSidebar(container, callbacks) {
         for (const node of objNodes) {
           addExpectedKeys(node, expectedSequence);
         }
-        if (objNodes.length > 0 && selNodes.length > 0) {
+        addMeasurementKeys(currentState, expectedSequence);
+        if (expectedSequence.length > 0 && selNodes.length > 0) {
           expectedSequence.push({ key: '__separator__', type: 'separator' });
         }
         for (const node of selNodes) {
@@ -2123,6 +2174,7 @@ export function createSidebar(container, callbacks) {
             node: { type: 'isosurface', name },
           });
         }
+        addMeasurementKeys(currentState, expectedSequence);
         if (currentState.selections.size > 0) {
           expectedSequence.push({ key: '__separator__', type: 'separator' });
         }

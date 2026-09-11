@@ -34,7 +34,7 @@ const state = {
   /** @type {Map<string, {name: string, mapName: string, level: number, selectionText: string|null, selection: object|null, buffer: number|null, carve: number|null, representation: string, handle: *, visible: boolean, parentVisible: boolean, color: string, opacity: number}>} */
   isosurfaces: new Map(),
 
-  /** @type {Map<string, {a: string, b: string, distance: number, shape: *, label: *, visible: boolean}>} */
+  /** @type {Map<string, {a: string, b: string, distance: number, start: {x: number, y: number, z: number}, end: {x: number, y: number, z: number}, shape: *, label: *, visible: boolean}>} */
   measurements: new Map(),
 
   /** @type {Array<object>} Ordered tree of display nodes. */
@@ -193,14 +193,9 @@ export function buildDefaultTree(st) {
       insertIsosurfaceTreeNode(tree, name, entry.mapName);
     }
   }
-  if (st.measurements && st.measurements.size > 0) {
-    tree.push({
-      type: 'group',
-      name: 'Measurements',
-      collapsed: false,
-      children: [...st.measurements.keys()].map((name) => ({ type: 'measurement', name })),
-    });
-  }
+  // Measurements are deliberately absent: the sidebar renders its own
+  // Measurements section straight from state.measurements in both of its
+  // rendering branches, so a tree node here would duplicate those rows.
   for (const name of st.selections.keys()) {
     tree.push({ type: 'selection', name });
   }

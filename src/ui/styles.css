@@ -434,6 +434,39 @@ body {
   bottom: 4px;
 }
 
+.sidebar-measurement-icon {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  color: var(--inactive);
+}
+
+.sidebar-measurement-icon.active {
+  color: #ffd54f;
+}
+
+/* Dashed rule with end caps, echoing the measurement drawn in the viewer. */
+.sidebar-measurement-icon::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 1px;
+  right: 1px;
+  border-top: 1.5px dashed currentColor;
+}
+
+.sidebar-measurement-icon::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 1px;
+  right: 1px;
+  border-left: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+}
+
 .sidebar-map-icon,
 .sidebar-isosurface-icon {
   position: relative;
@@ -614,6 +647,16 @@ body {
   display: none;
 }
 
+/* --- Measurements section (app-owned, no group controls) --- */
+.sidebar-measurements-header {
+  align-items: center;
+  padding-left: 8px;
+}
+
+.sidebar-object.sidebar-measurement {
+  padding-left: 12px;
+}
+
 /* --- Sidebar Hierarchy --- */
 .sidebar-hierarchy-toggle {
   width: 18px;
@@ -669,6 +712,7 @@ body {
 .sidebar-type-glyph.type-isosurface { color: #b388ff; }
 .sidebar-type-glyph.type-selection { color: var(--accent); }
 .sidebar-type-glyph.type-group { color: #ffb74d; }
+.sidebar-type-glyph.type-measurement { color: #ffd54f; }
 
 body[data-theme="light"] .sidebar-type-glyph.type-object { color: #1565c0; }
 body[data-theme="light"] .sidebar-type-glyph.type-surface { color: #2e7d32; }
@@ -676,6 +720,7 @@ body[data-theme="light"] .sidebar-type-glyph.type-map { color: #6a1b9a; }
 body[data-theme="light"] .sidebar-type-glyph.type-isosurface { color: #6a1b9a; }
 body[data-theme="light"] .sidebar-type-glyph.type-selection { color: var(--accent); }
 body[data-theme="light"] .sidebar-type-glyph.type-group { color: #e65100; }
+body[data-theme="light"] .sidebar-type-glyph.type-measurement { color: #f9a825; }
 
 .sidebar-object.dimmed .sidebar-type-glyph {
   opacity: 0.45;
