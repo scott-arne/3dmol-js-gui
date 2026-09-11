@@ -1161,10 +1161,10 @@ describe('static offline smoke fixture', () => {
   });
 
   describe('initialization command operations', () => {
-    // The label, distance and animate operations are the typed commands, so
-    // they run here through the booted app: the payload reaches the same
-    // registry the terminal uses, and a failure is reported the way the other
-    // initialization operations report theirs.
+    // The label, distance and animate operations run the implementations behind
+    // the typed commands, so they are exercised here through the booted app:
+    // the payload's fields reach those implementations unparsed, and a failure
+    // is reported the way the other initialization operations report theirs.
 
     /** @type {object|null} The animation module the booted app is using. */
     let animation = null;
@@ -1208,7 +1208,7 @@ describe('static offline smoke fixture', () => {
         .map((el) => el.textContent);
     }
 
-    it('draws label and distance operations through the registered commands', async () => {
+    it('draws label and distance operations through the command implementations', async () => {
       const { mockViewer, getState } = await bootWithOperations([
         { op: 'label', selection: 'resi 1', template: '{resn}{resi} {elem}' },
         { op: 'distance', a: 'resi 1', b: 'resi 2', name: 'd1' },
@@ -1220,10 +1220,26 @@ describe('static offline smoke fixture', () => {
         expect.objectContaining({ position: { x: 0, y: 0, z: 0 } }),
       );
       expect(getState().measurements.get('d1').distance).toBeCloseTo(4);
-      // A null name is left out of the command line, so the command names the
+      // A null name is passed as no name at all, so the command numbers the
       // measurement itself.
       expect([...getState().measurements.keys()]).toEqual(['d1', 'distance1']);
       expect(document.querySelector('[data-kind="measurement"][data-name="distance1"]')).not.toBeNull();
+    });
+
+    it('keeps the commas of a label template and a measurement name', async () => {
+      const { mockViewer, getState } = await bootWithOperations([
+        { op: 'label', selection: 'resi 1', template: '{resn}{resi}, chain {chain}' },
+        { op: 'distance', a: 'resi 1', b: 'resi 2', name: 'd1, alt' },
+      ]);
+
+      // Assembled into a command line, the template would have been cut at its
+      // comma and the name truncated to "d1".
+      expect(mockViewer.addLabel).toHaveBeenCalledWith(
+        'HOH1, chain A',
+        expect.objectContaining({ position: { x: 0, y: 0, z: 0 } }),
+      );
+      expect([...getState().measurements.keys()]).toEqual(['d1, alt']);
+      expect(terminalLines('error')).toEqual([]);
     });
 
     it('reports a failing operation and applies the operations after it', async () => {
@@ -1257,6 +1273,28 @@ describe('static offline smoke fixture', () => {
       // The command's own report, so it also pins the interval and loop mode
       // the payload asked for.
       expect(terminalLines('result')).toContain('Animating confs (50 ms, backAndForth)');
+    });
+
+    it('animates the entry the payload names, not the longer entry a command line would match', async () => {
+      const { getState } = await bootWithOperations(
+        [{ op: 'animate', entry: 'confs', interval: 50 }],
+        (payload) => {
+          payload.molecules = [
+            { name: 'confs', format: 'sdf', frames: true, data: multiFrameSdf(3) },
+            { name: 'confs 50', format: 'sdf', frames: true, data: multiFrameSdf(4) },
+          ];
+        },
+      );
+
+      // "animate confs 50" names the longer entry, so the command line form
+      // animated the wrong one at the default interval.
+      expect(terminalLines('result')).toContain('Animating confs (50 ms, forward)');
+      const named = getState().objects.get('confs').model;
+      const decoy = getState().objects.get('confs 50').model;
+      // The interval is a real one, since boot cannot run on a fake clock.
+      await new Promise((resolve) => setTimeout(resolve, 130));
+      expect(named.setFrame.mock.calls.length).toBeGreaterThan(0);
+      expect(decoy.setFrame).not.toHaveBeenCalled();
     });
   });
 

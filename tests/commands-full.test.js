@@ -2148,6 +2148,20 @@ describe('labeling.js', () => {
       expect(addTrackedLabel).toHaveBeenCalledWith('ALA1', { x: 1, y: 1, z: 1 });
     });
 
+    it('splits at the last comma before the first placeholder, so both sides keep their commas', () => {
+      mockViewer.selectedAtoms.mockReturnValue([
+        { atom: 'CA', resn: 'ALA', resi: 1, chain: 'A', x: 0, y: 0, z: 0 },
+        { atom: 'CA', resn: 'GLY', resi: 2, chain: 'A', x: 1, y: 1, z: 1 },
+      ]);
+
+      registry.execute('label resi 1, 2, {resn}{resi}, chain {chain}', ctx);
+
+      expect(resolveSelection).toHaveBeenCalledWith('resi 1, 2');
+      expect(addTrackedLabel).toHaveBeenCalledWith('ALA1, chain A', { x: 0, y: 0, z: 0 });
+      expect(addTrackedLabel).toHaveBeenCalledWith('GLY2, chain A', { x: 1, y: 1, z: 1 });
+      expect(terminal.lines[0].msg).toBe('Labeled 2 atom(s)');
+    });
+
     it('draws nothing when one placeholder of the template is unknown', () => {
       mockViewer.selectedAtoms.mockReturnValue([
         { atom: 'CA', resn: 'ALA', resi: 1, chain: 'A', x: 0, y: 0, z: 0 },

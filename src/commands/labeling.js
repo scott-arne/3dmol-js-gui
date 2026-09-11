@@ -34,6 +34,11 @@ const PLACEHOLDER = /\{(\w+)\}/g;
 /**
  * Draw one label per selected atom from a placeholder template.
  *
+ * This is the implementation behind the template form of the `label` command.
+ * It takes the selection and the template as they are, so callers that already
+ * hold them separately — the initialization payload above all — never have to
+ * assemble a command line that a comma would split in the wrong place.
+ *
  * The whole template is validated before the first label is drawn: a template
  * rejected halfway through the selection would leave the labels it already
  * drew in the scene, with no command that removes just those.
@@ -44,7 +49,7 @@ const PLACEHOLDER = /\{(\w+)\}/g;
  * @throws {Error} When a placeholder names an unknown property, or a brace of
  *   the template does not belong to a placeholder.
  */
-function drawTemplateLabels(selStr, template, ctx) {
+export function applyLabelTemplate(selStr, template, ctx) {
   for (const match of template.matchAll(PLACEHOLDER)) {
     if (!VALID_PROPS.includes(match[1])) {
       throw new Error(
@@ -80,21 +85,30 @@ function drawTemplateLabels(selStr, template, ctx) {
 export function registerLabelingCommands(registry) {
   registry.register('label', {
     handler: (args, ctx) => {
+      // A brace marks a template, and a template is split off at the last comma
+      // before it rather than by parseArgs: the selection may hold commas of
+      // its own ("resi 1, 2") and so may the literal text of the template
+      // ("{resn}{resi}, chain {chain}"). Splitting on every comma would give one
+      // side text that belongs to the other. The template's case is kept,
+      // because its literal text is part of the label the user asked for.
+      const brace = args.indexOf('{');
+      if (brace !== -1) {
+        const split = args.lastIndexOf(',', brace);
+        const selection = split === -1 ? '' : args.slice(0, split).trim();
+        const template = args.slice(split + 1).trim();
+        if (!selection || !template) {
+          throw new Error('Usage: label <selection>, <property|template>');
+        }
+        applyLabelTemplate(selection, template, ctx);
+        return;
+      }
+
       const parts = parseArgs(args);
       if (parts.length < 2) {
         throw new Error('Usage: label <selection>, <property|template>');
       }
       const selStr = parts.slice(0, -1).join(', ').trim();
-      const lastArg = parts[parts.length - 1].trim();
-
-      // A brace marks a template; its case is kept, because the literal text
-      // around the placeholders is part of the label the user asked for.
-      if (lastArg.includes('{')) {
-        drawTemplateLabels(selStr, lastArg, ctx);
-        return;
-      }
-
-      const property = lastArg.toLowerCase();
+      const property = parts[parts.length - 1].trim().toLowerCase();
       if (!VALID_PROPS.includes(property)) {
         throw new Error(
           `Unknown label property "${property}". Valid: ${VALID_PROPS.join(', ')}`

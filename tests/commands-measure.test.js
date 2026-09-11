@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCommandRegistry } from '../src/commands/registry.js';
-import { registerMeasureCommands } from '../src/commands/measure.js';
+import { measureDistance, registerMeasureCommands } from '../src/commands/measure.js';
 import { registerEditingCommands } from '../src/commands/editing.js';
 import { getState, removeMeasurement } from '../src/state.js';
 
@@ -131,5 +131,21 @@ describe('distance', () => {
     const entry = getState().measurements.get('d3');
     expect(entry.start).toEqual({ x: 0, y: 0, z: 0 });
     expect(entry.distance).toBeCloseTo(6);
+  });
+
+  it('measureDistance keeps commas in the name and the selections, and numbers an omitted name', () => {
+    // The initialization payload calls this directly, so nothing splits its
+    // fields on commas the way parseArgs splits a typed command line.
+    mockViewer.selectedAtoms.mockImplementation(() => [{ x: 0, y: 0, z: 0 }]);
+
+    measureDistance('chain A, resi 1', 'resi 2', 'd1, alt', ctx);
+    measureDistance('resi 1', 'resi 2', null, ctx);
+
+    expect(mockViewer.selectedAtoms).toHaveBeenCalledWith({ sel: 'chain A, resi 1' });
+    expect([...getState().measurements.keys()]).toEqual(['d1, alt', 'distance1']);
+    expect(terminal.lines.map((line) => line.msg)).toEqual([
+      'Distance d1, alt: 0.00 Å',
+      'Distance distance1: 0.00 Å',
+    ]);
   });
 });

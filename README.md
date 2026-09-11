@@ -193,11 +193,12 @@ applied inline without one, so a failure there stops initialization where it
 happens: nothing is printed, the operations after it are skipped, and `ready`
 never resolves.
 
-Besides the styling and scene operations, three operations run the commands of
-the same name, with the same arguments, defaults, and error messages:
+Besides the styling and scene operations, three operations run the same
+implementation as the commands of the same name, with the same defaults and
+error messages:
 
-| Operation | Fields | Runs |
-|-----------|--------|------|
+| Operation | Fields | Equivalent command |
+|-----------|--------|--------------------|
 | `label` | `selection`, `template` | `label <selection>, <template>` |
 | `distance` | `a`, `b`, optional `name` | `distance <a>, <b>[, <name>]`; a null or absent name lets the command number the measurement |
 | `animate` | `entry`, optional `interval` (ms), optional `loop` (`forward`, `backward`, `backAndForth`) | `animate <entry> [interval] [loop]`; omitted fields keep the command's defaults of 100 ms and `forward` |
@@ -205,9 +206,11 @@ the same name, with the same arguments, defaults, and error messages:
 `animate` needs an entry loaded with `frames: true` (see [Frame Entries](#frame-entries)),
 which is why operations run after the molecules and not before.
 
-The command lines are assembled from the fields, so the argument separator of
-each command applies: a `distance` selection cannot contain a comma, exactly as
-in the typed command.
+The fields are passed to that implementation as they are, never assembled into
+a command line, so nothing re-splits them: a selection, a template, or a
+measurement name may contain commas, and an entry name is matched in full
+rather than guessed at word boundaries (an `animate` operation for `confs` is
+never taken as an entry called `confs 50`).
 
 ```js
 window.__C3D_INIT__ = {
@@ -279,6 +282,18 @@ A template labels every atom in the selection, where the single-property forms
 `resn`, `resi`, and `chain` label one atom per residue (the CA). An unknown
 placeholder, or a brace that does not close, rejects the whole command and
 draws no label.
+
+The selection and the template are separated at the last comma before the first
+`{`, so both sides may contain commas of their own:
+
+```
+label resi 1, 2, {resn}{resi}, chain {chain}
+```
+
+selects `resi 1, 2` and labels each atom `ALA1, chain A`. A comma in the
+template's literal text *before* its first placeholder is the one case this
+cannot express, since that comma is read as the separator. The property form,
+`label <selection>, <property>`, is still split at the last comma.
 
 ## Density Maps
 

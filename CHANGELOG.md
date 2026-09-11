@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `distance <selection A>, <selection B> [, <name>]` draws a dashed measurement between the centroids of two selections, and the sidebar gained a Measurements section for the entries it creates, where a row click toggles visibility and the row menu deletes.
 - Frame entries: an initialization molecule with `frames: true` loads multi-model data as one entry whose models are frames, stepped with `frame <entry> <n>` and played with `animate <entry> [interval_ms] [forward|backward|backAndForth]`. Each entry animates on its own timer, and `animate stop [entry]` halts one or all of them.
 - Label templates: `label <selection>, {resn}{resi}` fills `{name}`, `{atom}`, `{resn}`, `{resi}`, `{chain}`, `{elem}`, and `{index}` in per atom and keeps the literal text between them. An unknown placeholder rejects the command and draws no label.
-- `label`, `distance`, and `animate` initialization payload operations, which run the commands of the same name through the registry the terminal uses, after every molecule in the payload is loaded.
+- `label`, `distance`, and `animate` initialization payload operations, which run the same implementation as the commands of the same name, called with the payload's own fields, after every molecule in the payload is loaded.
 
 ### Fixed
 

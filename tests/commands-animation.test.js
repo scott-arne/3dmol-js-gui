@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCommandRegistry } from '../src/commands/registry.js';
-import { registerAnimationCommands } from '../src/commands/animation.js';
+import { registerAnimationCommands, startAnimation } from '../src/commands/animation.js';
 import { scheduleRender } from '../src/viewer.js';
 
 const mockViewer = { render: vi.fn() };
@@ -95,6 +95,31 @@ describe('animation commands', () => {
     confs.model.setFrame.mockClear();
     vi.advanceTimersByTime(50);
     expect(confs.model.setFrame).toHaveBeenCalledTimes(5);
+  });
+
+  it('startAnimation takes the entry name whole, so a longer entry name cannot capture it', () => {
+    // The typed command has to guess where a name with spaces ends: "animate
+    // confs 50" would name this entry and animate it at the default interval.
+    // The initialization payload names the entry in its own field, so
+    // startAnimation is given it whole.
+    state.objects.set('confs 50', other);
+
+    startAnimation('confs', 50, null, ctx);
+    vi.advanceTimersByTime(110);
+
+    expect(confs.model.setFrame.mock.calls.map((c) => c[0])).toEqual([0, 1]);
+    expect(other.model.setFrame).not.toHaveBeenCalled();
+    expect(ctx.terminal.print).toHaveBeenCalledWith('Animating confs (50 ms, forward)', 'result');
+  });
+
+  it('startAnimation defaults the interval and loop mode and rejects what the command rejects', () => {
+    startAnimation('Design Unit Pose', null, null, ctx);
+    expect(ctx.terminal.print).toHaveBeenCalledWith('Animating Design Unit Pose (100 ms, forward)', 'result');
+
+    expect(() => startAnimation('confs', 1.9, null, ctx)).toThrow('Invalid interval "1.9"');
+    expect(() => startAnimation('confs', 50, 'sideways', ctx)).toThrow(/loop mode/);
+    expect(() => startAnimation('nope', 50, null, ctx)).toThrow(/Unknown entry/);
+    expect(() => startAnimation('prot', 50, null, ctx)).toThrow(/no frames/);
   });
 
   it('frame validates the 0-based range and touches only the named model', () => {

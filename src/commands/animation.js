@@ -87,6 +87,61 @@ export function stopAllAnimations() {
 }
 
 /**
+ * Start animating the frames of one entry.
+ *
+ * This is the implementation behind the `animate` command. The entry is named
+ * in full by the caller, so a caller that already holds the name — the
+ * initialization payload above all — is not subject to the command line's
+ * guess at where a name with spaces ends: an entry called "confs 50" cannot
+ * capture a request to animate "confs" at 50 ms.
+ *
+ * @param {string} entry - The entry name, exactly as it is in the state.
+ * @param {number|string|null} [interval] - Frame interval in ms; null or
+ *   omitted uses the command's default.
+ * @param {?string} [loop] - `forward`, `backward` or `backAndForth`; null or
+ *   omitted uses `forward`.
+ * @param {object} ctx - The command context, used to report the animation.
+ * @throws {Error} When the entry is unknown or has no frames, the interval is
+ *   not a whole number of milliseconds in range, or the loop mode is unknown.
+ */
+export function startAnimation(entry, interval, loop, ctx) {
+  const obj = frameEntry(entry);
+  const intervalMs = interval == null ? DEFAULT_INTERVAL_MS : wholeNumber(String(interval));
+  if (intervalMs === null || intervalMs < 1 || intervalMs > MAX_INTERVAL_MS) {
+    throw new Error(`Invalid interval "${interval}"`);
+  }
+  const mode = loop == null ? 'forward' : loop;
+  if (!LOOPS.includes(mode)) throw new Error(`Unknown loop mode "${mode}" (forward, backward, backAndForth)`);
+  // Only after the arguments are known good: a rejected request must leave an
+  // animation that is already running on this entry alone.
+  stopEntryAnimation(entry);
+  let frame = mode === 'backward' ? obj.frames - 1 : 0;
+  let direction = mode === 'backward' ? -1 : 1;
+  const timer = setInterval(() => {
+    // Deleting, clearing, or renaming an entry leaves this timer holding a
+    // model that is no longer in the scene under this name, and no longer
+    // stoppable by it. Stop rather than animate a stale entry.
+    if (getState().objects.get(entry) !== obj) {
+      stopEntryAnimation(entry);
+      return;
+    }
+    obj.model.setFrame(frame);
+    getViewer().render();
+    frame += direction;
+    if (frame >= obj.frames || frame < 0) {
+      if (mode === 'backAndForth') {
+        direction = -direction;
+        frame += 2 * direction;
+      } else {
+        frame = mode === 'backward' ? obj.frames - 1 : 0;
+      }
+    }
+  }, intervalMs);
+  timers.set(entry, timer);
+  ctx.terminal.print(`Animating ${entry} (${intervalMs} ms, ${mode})`, 'result');
+}
+
+/**
  * Register animate and frame commands.
  *
  * @param {object} registry - The command registry to register commands with.
@@ -111,41 +166,13 @@ export function registerAnimationCommands(registry) {
       // Nothing matched: report every token as the name, since that is what the
       // user typed; its first token alone would name an entry they never asked for.
       const { name: entry, rest } = splitEntryName(parts) ?? { name: parts.join(' '), rest: [] };
-      const obj = frameEntry(entry);
-      const [intervalText, loop = 'forward', ...surplus] = rest;
+      // Resolved here as well as in startAnimation, so a line that names no
+      // loaded entry is still reported as an unknown entry rather than as a
+      // usage error about the tokens that follow it.
+      frameEntry(entry);
+      const [intervalText, loopText, ...surplus] = rest;
       if (surplus.length) throw new Error(`Usage: ${ANIMATE_USAGE}`);
-      const interval = intervalText === undefined ? DEFAULT_INTERVAL_MS : wholeNumber(intervalText);
-      if (interval === null || interval < 1 || interval > MAX_INTERVAL_MS) {
-        throw new Error(`Invalid interval "${intervalText}"`);
-      }
-      if (!LOOPS.includes(loop)) throw new Error(`Unknown loop mode "${loop}" (forward, backward, backAndForth)`);
-      // Only after the arguments are known good: a rejected command must leave
-      // an animation that is already running on this entry alone.
-      stopEntryAnimation(entry);
-      let frame = loop === 'backward' ? obj.frames - 1 : 0;
-      let direction = loop === 'backward' ? -1 : 1;
-      const timer = setInterval(() => {
-        // Deleting, clearing, or renaming an entry leaves this timer holding a
-        // model that is no longer in the scene under this name, and no longer
-        // stoppable by it. Stop rather than animate a stale entry.
-        if (getState().objects.get(entry) !== obj) {
-          stopEntryAnimation(entry);
-          return;
-        }
-        obj.model.setFrame(frame);
-        getViewer().render();
-        frame += direction;
-        if (frame >= obj.frames || frame < 0) {
-          if (loop === 'backAndForth') {
-            direction = -direction;
-            frame += 2 * direction;
-          } else {
-            frame = loop === 'backward' ? obj.frames - 1 : 0;
-          }
-        }
-      }, interval);
-      timers.set(entry, timer);
-      ctx.terminal.print(`Animating ${entry} (${interval} ms, ${loop})`, 'result');
+      startAnimation(entry, intervalText, loopText, ctx);
     },
   });
 

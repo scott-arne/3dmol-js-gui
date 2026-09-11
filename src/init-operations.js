@@ -1,6 +1,8 @@
 import { getNextIsosurfaceName, getNextSurfaceName } from './state.js';
 import { getSelSpec, resolveSelection } from './commands/resolve-selection.js';
-import { DEFAULT_INTERVAL_MS } from './commands/animation.js';
+import { startAnimation } from './commands/animation.js';
+import { applyLabelTemplate } from './commands/labeling.js';
+import { measureDistance } from './commands/measure.js';
 
 export function decodeInitMapData(op) {
   if (op.encoding === 'base64') {
@@ -45,44 +47,17 @@ function requireText(value, message) {
 }
 
 /**
- * Run one command line through the registry that serves the terminal.
- *
- * Initialization commands take the same path as typed ones, so their argument
- * checks, naming and error messages are the command's own and cannot drift
- * from what a user sees.
+ * Read the command context the command implementations report through.
  *
  * @param {object} ctx - The operation context.
- * @param {string} input - The command line to run.
- * @returns {*} Whatever the command handler returns.
- * @throws {Error} When no registry was supplied, or the command fails.
+ * @returns {object} The command context.
+ * @throws {Error} When the caller supplied none.
  */
-function runCommand(ctx, input) {
-  if (!ctx.registry) {
-    throw new Error('Command registry is unavailable');
+function requireCommandContext(ctx) {
+  if (!ctx.commandContext) {
+    throw new Error('Command context is unavailable');
   }
-  return ctx.registry.execute(input, ctx.commandContext);
-}
-
-/**
- * Build the `animate` command line for an animate operation.
- *
- * The interval and the loop mode are positional, so a payload that sets only
- * the loop mode still needs an interval in front of it; anything the payload
- * leaves out is left to the command's own defaults.
- *
- * @param {object} op - The animate operation.
- * @returns {string} The command line.
- */
-function animateCommand(op) {
-  const entry = requireText(op.entry, 'animate operation needs an entry');
-  const parts = [`animate ${entry}`];
-  if (op.interval != null || op.loop != null) {
-    parts.push(String(op.interval ?? DEFAULT_INTERVAL_MS));
-  }
-  if (op.loop != null) {
-    parts.push(String(op.loop));
-  }
-  return parts.join(' ');
+  return ctx.commandContext;
 }
 
 function getSurfaceName(op) {
@@ -97,14 +72,17 @@ function getSurfaceName(op) {
  * Apply one initialization operation that the caller did not handle itself.
  *
  * Scene operations use the services on the context; the command operations
- * (`label`, `distance`, `animate`) are run through `ctx.registry` with
- * `ctx.commandContext`, so they behave exactly like the typed commands.
+ * (`label`, `distance`, `animate`) call the implementations behind the typed
+ * commands with the payload's own fields and `ctx.commandContext`, so they
+ * behave exactly like the typed commands without a command line in between: a
+ * template, a measurement name or an entry name that contains a comma or a
+ * space survives, where command text would have been re-split.
  * Failures are thrown for the caller to report; they never stop the caller
  * from applying the operations that follow.
  *
  * @param {object} op - The operation from the initialization payload.
  * @param {object} ctx - Services and command wiring: `surfaceService`,
- *   `mapService`, `registry`, `commandContext`.
+ *   `mapService`, `commandContext`.
  * @returns {Promise<boolean>} Whether the operation was recognized.
  * @throws {Error} When the operation is malformed, a service it needs is
  *   missing, or the command it runs fails.
@@ -113,24 +91,26 @@ export async function applyInitSceneOperation(op, ctx) {
   if (op.op === 'label') {
     const selection = requireText(op.selection, 'label operation needs a selection');
     const template = requireText(op.template, 'label operation needs a template');
-    await runCommand(ctx, `label ${selection}, ${template}`);
+    applyLabelTemplate(selection, template, requireCommandContext(ctx));
     return true;
   }
 
   if (op.op === 'distance') {
     const a = requireText(op.a, 'distance operation needs a first selection');
     const b = requireText(op.b, 'distance operation needs a second selection');
-    // A payload with no name leaves the name out of the command line, so the
-    // command numbers the measurement itself.
+    // A payload with no name passes none, so the command numbers the
+    // measurement itself.
     const name = op.name == null
-      ? ''
-      : `, ${requireText(op.name, 'distance operation name must be a non-empty string')}`;
-    await runCommand(ctx, `distance ${a}, ${b}${name}`);
+      ? null
+      : requireText(op.name, 'distance operation name must be a non-empty string');
+    measureDistance(a, b, name, requireCommandContext(ctx));
     return true;
   }
 
   if (op.op === 'animate') {
-    await runCommand(ctx, animateCommand(op));
+    const entry = requireText(op.entry, 'animate operation needs an entry');
+    // Anything the payload leaves out is left to the command's own defaults.
+    startAnimation(entry, op.interval ?? null, op.loop ?? null, requireCommandContext(ctx));
     return true;
   }
 
