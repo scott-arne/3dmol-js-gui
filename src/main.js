@@ -1754,7 +1754,8 @@ if (init) {
       loadOptions: {
         applyDefaultStyle: false,
         // Every init entry shape — flat, child, and group member — is loaded
-        // here, so one option covers all three.
+        // here, so these options cover all three.
+        allAltLocs: Boolean(entry.all_alt_locs),
         frames: Boolean(entry.frames),
         zoom: false,
         render: false,

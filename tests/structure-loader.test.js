@@ -327,6 +327,25 @@ describe('structure-loader', () => {
     );
   });
 
+  it.each(['pdb', 'cube'])('passes allAltLocs through to the model load of %s data', async (format) => {
+    const deps = makeDeps();
+    await loadStructure({
+      kind: 'inline',
+      name: 'protein',
+      format,
+      data: 'ATOM',
+    }, {
+      deps,
+      loadOptions: { allAltLocs: true },
+    });
+
+    expect(deps.loadModelData).toHaveBeenCalledWith(
+      'ATOM',
+      format,
+      expect.objectContaining({ allAltLocs: true }),
+    );
+  });
+
   it('loads a public PDB and keeps the per-ID duplicate lock', async () => {
     let resolveFirst;
     const deps = makeDeps({

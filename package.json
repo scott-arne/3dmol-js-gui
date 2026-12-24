@@ -1,6 +1,6 @@
 {
   "name": "3dmol-js-gui",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "description": "A GUI for 3Dmol.js with a command terminal, interactive sidebar, and selection language.",
   "license": "MIT",

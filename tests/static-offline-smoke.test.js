@@ -1388,6 +1388,36 @@ describe('static offline smoke fixture', () => {
       expect(getState().objects.get('member').frames).toBe(4);
     });
 
+    it('loads every alternate location of the entries that set all_alt_locs', async () => {
+      const { mockViewer } = await bootFixtureApp((payload) => {
+        payload.molecules = [
+          {
+            name: 'parent',
+            format: 'sdf',
+            all_alt_locs: true,
+            data: multiFrameSdf(1),
+            children: [{ name: 'child', format: 'sdf', all_alt_locs: true, data: multiFrameSdf(2) }],
+          },
+          {
+            group: 'poses',
+            entries: [
+              { name: 'member', format: 'sdf', all_alt_locs: true, frames: true, data: multiFrameSdf(3) },
+            ],
+          },
+          { name: 'plain', format: 'sdf', data: multiFrameSdf(4) },
+        ];
+      });
+      await flushStateUpdates();
+
+      const every = { keepH: true, assignBonds: true, altLoc: '*' };
+      expect(mockViewer.addModel.mock.calls).toEqual([
+        [multiFrameSdf(1), 'sdf', every],
+        [multiFrameSdf(2), 'sdf', every],
+        [multiFrameSdf(4), 'sdf', { keepH: true, assignBonds: true }],
+      ]);
+      expect(mockViewer.addModelsAsFrames.mock.calls).toEqual([[multiFrameSdf(3), 'sdf', every]]);
+    });
+
     it('animate drives only the named entry and animate stop halts every entry', async () => {
       const { mockViewer, models } = await bootWithFrames();
 

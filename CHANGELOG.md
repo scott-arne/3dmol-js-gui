@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- An initialization molecule with `all_alt_locs: true` loads every alternate location of each atom in PDB data instead of one location per atom. mmCIF data is unaffected, because 3Dmol's mmCIF parser loads every location in either case.
+
 ## [0.4.0] - 2026-09-11
 
 ### Added

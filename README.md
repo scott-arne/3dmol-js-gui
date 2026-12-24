@@ -98,6 +98,27 @@ and the words after it are the interval and direction. `stop` is reserved as
 the first word of `animate`, so an entry literally named `stop` cannot be
 started, only stopped by `animate stop stop`.
 
+### Alternate Locations
+
+From PDB data the viewer loads one location for each atom by default: atoms
+without an alternate location indicator and those marked `A`. An initialization
+molecule entry with `all_alt_locs: true` loads every alternate location:
+
+```js
+window.__C3D_INIT__ = {
+  molecules: [
+    { name: "structure", format: "pdb", data: pdbText, all_alt_locs: true },
+  ],
+};
+```
+
+`all_alt_locs: true` works for flat entries, hierarchy children, and group
+members, and combines with `frames: true`.
+
+The option has no effect on mmCIF data. 3Dmol's mmCIF parser ignores the
+alternate location column, so it loads every location in either case and may
+draw bonds between atoms of different locations.
+
 ### Embedder API
 
 A page that hosts the GUI in an iframe can drive it through three calls on the

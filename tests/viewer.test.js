@@ -312,6 +312,37 @@ describe('viewer.js', () => {
       expect(model).toBe(mockFramesModel);
       expect(model.getNumFrames()).toBe(4);
     });
+
+    it('asks the parser for every alternate location when allAltLocs is set', () => {
+      loadModelData('data', 'pdb', { allAltLocs: true, zoom: false, render: false });
+
+      expect(mockViewer.addModel).toHaveBeenCalledWith(
+        'data',
+        'pdb',
+        { keepH: true, assignBonds: true, altLoc: '*' },
+      );
+    });
+
+    it('asks for every alternate location of frame entries too', () => {
+      loadModelData('data', 'pdb', { allAltLocs: true, frames: true, zoom: false, render: false });
+
+      expect(mockViewer.addModelsAsFrames).toHaveBeenCalledWith(
+        'data',
+        'pdb',
+        { keepH: true, assignBonds: true, altLoc: '*' },
+      );
+    });
+
+    it('leaves altLoc out of the parser options unless allAltLocs is set', () => {
+      mockViewer.addModel.mockClear();
+      mockViewer.addModelsAsFrames.mockClear();
+
+      loadModelData('data', 'pdb', { allAltLocs: false });
+      loadModelData('data', 'pdb', { allAltLocs: false, frames: true });
+
+      expect(mockViewer.addModel.mock.calls[0][2]).not.toHaveProperty('altLoc');
+      expect(mockViewer.addModelsAsFrames.mock.calls[0][2]).not.toHaveProperty('altLoc');
+    });
   });
 
   // -----------------------------------------------------------------------

@@ -333,6 +333,9 @@ export async function fetchPDB(pdbId) {
  * @param {string} data - The molecular data as a string.
  * @param {string} format - The format of the data (e.g. "pdb", "sdf", "mol2").
  * @param {object} [options] - Optional loading behavior.
+ * @param {boolean} [options.allAltLocs=false] - Load every alternate location
+ *   of each atom instead of one location per atom. Affects PDB data; 3Dmol's
+ *   mmCIF parser loads every location whatever this is set to.
  * @param {boolean} [options.applyDefaultStyle=true] - Apply the default line style.
  * @param {boolean} [options.frames=false] - Load every model in the data as a
  *   frame of one model (a trajectory or conformer set) instead of one model.
@@ -342,18 +345,26 @@ export async function fetchPDB(pdbId) {
  */
 export function loadModelData(data, format, options = {}) {
   const {
+    allAltLocs = false,
     applyDefaultStyle = true,
     frames = false,
     zoom = true,
     render = true,
   } = options;
 
+  // altLoc is left out rather than set to a default so that the parser applies
+  // its own default (for PDB, one location per atom).
+  const parserOptions = { keepH: true, assignBonds: true };
+  if (allAltLocs) {
+    parserOptions.altLoc = '*';
+  }
+
   // addModel would turn multi-model data into one entry that shows every model
   // at once; addModelsAsFrames folds the same data into frames of one model,
   // which is the only form model.setFrame() can step through.
   const model = frames
-    ? viewer.addModelsAsFrames(data, format, { keepH: true, assignBonds: true })
-    : viewer.addModel(data, format, { keepH: true, assignBonds: true });
+    ? viewer.addModelsAsFrames(data, format, parserOptions)
+    : viewer.addModel(data, format, parserOptions);
   if (applyDefaultStyle) {
     viewer.setStyle({ model: model }, repStyle('line'));
   }
